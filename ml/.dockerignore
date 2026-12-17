@@ -1,0 +1,10 @@
+data/
+cache/
+runs/
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.wav
+*.mp4
+*.webm
