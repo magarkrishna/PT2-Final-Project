@@ -1,62 +1,133 @@
-# PT2 Final Project
+# SpeakerScore
 
-## Group Members
+SpeakerScore is a web app that listens to a short talk and returns a simple speaking
+report card: **pace, clarity and vocal energy**, plus words per minute, filler words,
+pauses, transcript, explanation and tips.
 
-| Name | Student ID | Role |
-|------|------------|------|
-| Magar Krishna | 20243120001 | TBD |
-| Hosen Sakhawat | 20243120015 | TBD |
-| Ngoyi Ilunga Herve Emmanuel | 20243120090 | TBD |
-| Islam MD Jiarul | 20243120027 | TBD |
+**Course:** Professional Training – Intermediate Level (YN3012170034) — Final Project
 
-## Architecture Overview
+## Team and roles
 
-This project is structured as a containerized multi-service application orchestrated with Docker Compose.
+| Member | Student ID | Role | Branch | Owns |
+|---|---|---|---|---|
+| Magar Krishna | 20243120001 | DevOps & Integration Developer | `feature/devops-krishna` | root files, `docs/`, `docker-compose.yml`, Dockerfiles, `nginx.conf`, `entrypoint.sh`, `.dockerignore` files |
+| Hosen Sakhawat | 20243120015 | Backend Developer | `feature/backend-sakhawat` | `backend/` (except `Dockerfile`, `entrypoint.sh`) |
+| Islam MD Jiarul | 20243120027 | Frontend Developer | `feature/frontend-jiarul` | `frontend/` (except `Dockerfile`, `nginx.conf`) |
+| Ngoyi Ilunga Herve Emmanuel | 20243120090 | Machine Learning Developer | `feature/ml-emmanuel` | `ml/` (except `Dockerfile`) |
 
-- **frontend/** — Client-facing web application (UI). Communicates with the backend API.
-- **backend/** — API/server layer. Handles business logic, data access, and communication with the ML service and database.
-- **ml/** — Machine learning service. Exposes model inference/prediction functionality to the backend.
-- **database/** — Database-related assets (e.g., initialization scripts, migrations) for the PostgreSQL instance.
-- **db (service)** — PostgreSQL 16 (Alpine) container providing persistent relational storage via a named Docker volume.
+## Architecture
 
-Services communicate over a shared Docker bridge network (`app-network`). The backend waits for the database to be healthy before starting, and depends on the ML service being available.
+```
+Browser pages (frontend, nginx :3000)
+   |  /api/...
+   v
+Django backend (:8000)  --->  PostgreSQL (:5432)
+   |
+   |  POST /analyze (multipart field "file")
+   v
+FastAPI ml-service (:5000)  —  ffmpeg + librosa + faster-whisper + vocal model
+```
 
-## Prerequisites
+| Service | Tech | Host port | Folder |
+|---|---|---|---|
+| `frontend` | nginx + HTML/CSS/JS | 3000 | `frontend/` |
+| `backend` | Django + DRF | 8000 | `backend/` |
+| `ml-service` | FastAPI | 5000 | `ml/` |
+| `db` | PostgreSQL 16 | 5432 | — |
 
-- [Docker](https://docs.docker.com/get-docker/) (Engine 20+ recommended)
-- [Docker Compose](https://docs.docker.com/compose/install/) (v2+, included with Docker Desktop)
-- (Optional) A `.env` file in the project root, based on `.env.example`, to override default configuration.
+Inside Docker: `frontend` proxies `/api/` to `http://backend:8000`; the backend calls
+`http://ml-service:5000`; PostgreSQL is at `db:5432` (user `app_user`, password
+`change_me`, database `app_db`; named volume `postgres_data`).
 
-## How to Run
+## Request flow
 
-1. **Clone/copy the project** and navigate to the project root:
-   ```bash
-   cd PT2-Final-Project
-   ```
+1. A user registers or logs in; the frontend stores the returned token and user.
+2. On `record.html` the browser records camera + microphone with `MediaRecorder` (up to
+   60 seconds) and uploads it as multipart field `video` to `POST /api/sessions`.
+3. Django forwards the file to `{ML_SERVICE_URL}/analyze` as multipart field `file`.
+4. FastAPI extracts the audio with `ffmpeg`, measures pauses/pitch/loudness with `librosa`,
+   transcribes with `faster-whisper`, runs the vocal-energy model, and returns `duration`,
+   `audio` and `scores`.
+5. Django saves the session/report in PostgreSQL and returns the Session detail.
+6. The browser opens `report.html?id=<id>`, which calls `GET /api/sessions/<id>` and shows
+   the report.
 
-2. **(Optional) Configure environment variables:**
-   ```bash
-   cp .env.example .env
-   # Edit .env as needed
-   ```
+If the ML call fails, the backend still returns `201` with `status: "failed"` and a
+readable `error`; the report page shows it.
 
-3. **Build and start all services:**
-   ```bash
-   docker compose up --build
-   ```
+## Simple scope
 
-4. **Access the services (default ports):**
-   - Frontend: `http://localhost:3000`
-   - Backend API: `http://localhost:8000`
-   - ML Service: `http://localhost:5000`
-   - PostgreSQL: `localhost:5432`
+- Audio-only report: pace, clarity, vocal energy. No gesture or eye-contact detection.
+- One team vocal-energy model. `faster-whisper`, `librosa` and `ffmpeg` are helper tools.
+- Django REST Framework token authentication (header `Authorization: Token <token>`).
+- The uploaded video is not stored; it is only forwarded to the ML service.
+- Four Docker containers: frontend, backend, ml-service, db.
 
-5. **Stop the stack:**
-   ```bash
-   docker compose down
-   ```
+## Repository layout
 
-   To also remove the Postgres data volume:
-   ```bash
-   docker compose down -v
-   ```
+```
+backend/                 Django project `speakerscore` + app `api` (Sakhawat)
+  Dockerfile entrypoint.sh .dockerignore   (Krishna)
+frontend/                static pages, css, js (Jiarul)
+  Dockerfile nginx.conf  (Krishna)
+ml/                      FastAPI service at app/main.py, training script, small model + results (Emmanuel)
+  Dockerfile .dockerignore (Krishna)
+docs/contract.md         shared API, JSON, ports and auth contract (everyone reads this)
+docker-compose.yml       four services with healthchecks and PostgreSQL volume
+.env.example             environment variable template
+```
+
+## How to run
+
+### Docker (full app)
+
+1. Optional: copy `.env.example` to `.env` if you want to override defaults.
+2. From the repository root run `docker compose up --build`.
+3. Open `http://localhost:3000` in Chrome or Edge. Use `localhost` so the camera works.
+4. Health URLs: `http://localhost:8000/api/health` and `http://localhost:5000/health`.
+
+Stop with `docker compose down`; remove the database volume with `docker compose down -v`.
+
+### Local development (without Docker)
+
+- Backend: inside `backend/`, install `requirements.txt`, run `python manage.py migrate`,
+  then `python manage.py runserver 8000`. SQLite is used when `DATABASE_URL` is unset.
+- ML: inside `ml/`, install `requirements.txt`, then
+  `uvicorn app.main:app --port 5000` (with models running on CPU).
+- Frontend: inside `frontend/`, run `python -m http.server 3000`; for live API calls set
+  `window.API_BASE = "http://localhost:8000"` and make sure the backend allows that origin.
+
+## API summary
+
+Full shapes are in [`docs/contract.md`](docs/contract.md).
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/health` | no | backend health |
+| POST | `/api/auth/register` | no | create account → `{token, user}` |
+| POST | `/api/auth/login` | no | sign in → `{token, user}` |
+| POST | `/api/sessions` | Token | upload `video` and analyse it |
+| GET | `/api/sessions` | Token | list own sessions |
+| GET | `/api/sessions/<id>` | Token | session report detail |
+| GET | `/api/dashboard/stats` | Token | total/average/best and subscore averages |
+| GET | `/health` | no | ML service health |
+| POST | `/analyze` | no | multipart `file` → `{duration, audio, scores}` |
+
+## ML model and training
+
+The ML service uses one team model for `vocal_confidence`: a vocal-energy classifier
+trained or adapted on RAVDESS speech clips (CREMA-D optional) with a speaker-independent
+split. Evaluation (accuracy, UAR, macro-F1, confusion matrix) is saved under `ml/results/`;
+small model artifacts live under `ml/trained/`. The service also works without the model
+file using a loudness/pitch heuristic and `model_version: "rules-v1"`.
+
+Training packages belong in `ml/requirements.txt`; the reproducible script is
+`ml/train_audio.py`. Datasets, caches and raw recordings are ignored by Git.
+
+## Working rules
+
+- Each member writes only their own folder/files, commits from their own GitHub account on
+  their branch, and never pushes directly to `main`.
+- `Dockerfile`, `nginx.conf`, `entrypoint.sh`, root files and `docs/` belong to Krishna.
+- `docs/contract.md` is shared: if a path, field name, port or header must change, tell the
+  group first so the contract and all affected modules change together.

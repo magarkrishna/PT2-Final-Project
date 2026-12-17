@@ -68,3 +68,18 @@ docker-compose.override.yml
 *.pid
 *.seed
 *.pid.lock
+
+# Project-specific
+db.sqlite3
+*.sqlite3
+media/
+ml/data/
+ml/cache/
+ml/runs/
+*.wav
+*.mp4
+*.webm
+
+# Keep small trained model artifacts and evaluation results in Git
+!ml/trained/
+!ml/results/
