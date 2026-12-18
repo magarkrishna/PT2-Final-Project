@@ -124,6 +124,30 @@ file using a loudness/pitch heuristic and `model_version: "rules-v1"`.
 Training packages belong in `ml/requirements.txt`; the reproducible script is
 `ml/train_audio.py`. Datasets, caches and raw recordings are ignored by Git.
 
+## Troubleshooting
+
+- **A port is already in use** (`ports are not available` / `address already in use`): another
+  program is using 3000, 8000, 5000 or 5432. Copy `.env.example` to `.env`, change the host port
+  (for example `FRONTEND_PORT=3001`), run `docker compose up -d` again and open
+  `http://localhost:3001`. On Windows, `netstat -ano | findstr :3000` shows which process holds
+  a port.
+- **The camera or microphone does not work**: browsers only allow camera access on
+  `http://localhost` or HTTPS. Open `http://localhost:3000`, not `http://<ip-address>:3000`.
+  Allow camera and microphone for the site in the browser (icon in the address bar) and close
+  other apps that are using the camera.
+- **The ML service is still starting**: the first start loads Torch, Whisper and the vocal
+  model, so `ml-service` can take about a minute before `docker compose ps` shows it healthy.
+  The backend and frontend wait for it; `docker compose logs -f ml-service` shows progress.
+- **Rebuild after changing dependencies**: when `backend/requirements.txt` or
+  `ml/requirements.txt` changes, rebuild with `docker compose up -d --build backend ml-service`.
+  The frontend files are copied into the image as well, so rebuild `frontend` after changing
+  them.
+- **A report says "failed"**: the backend could not reach the ML service. Check
+  `docker compose ps` and `docker compose logs --tail 50 ml-service backend`, make sure
+  `http://localhost:5000/health` answers, then record again.
+- **Start from a clean state**: `docker compose down -v` also deletes the `postgres_data`
+  volume, so all users and sessions are removed.
+
 ## Working rules
 
 - Each member writes only their own folder/files, commits from their own GitHub account on
