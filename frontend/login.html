@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f2eee3">
+  <title>Sign in · SpeakerScore</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+</head>
+<body data-page="login">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html">
+        <svg class="brand-mark" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false">
+          <rect width="32" height="32" rx="7" fill="#433b25"></rect>
+          <rect x="7" y="13" width="3.2" height="6" rx="1.6" fill="#f7f3e8"></rect>
+          <rect x="12.4" y="8.5" width="3.2" height="15" rx="1.6" fill="#f7f3e8"></rect>
+          <rect x="17.8" y="11" width="3.2" height="10" rx="1.6" fill="#f7f3e8"></rect>
+          <rect x="23.2" y="14" width="3.2" height="4" rx="1.6" fill="#f7f3e8" opacity="0.7"></rect>
+        </svg>
+        <span>SpeakerScore</span>
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a class="nav-link" href="login.html" data-nav="login" data-nav-public>Sign in</a>
+        <a class="nav-link" href="register.html" data-nav="register" data-nav-public>Create account</a>
+        <a class="nav-link" href="dashboard.html" data-nav="dashboard" data-nav-private hidden>Dashboard</a>
+        <a class="nav-link" href="record.html" data-nav="record" data-nav-private hidden>Record</a>
+        <span class="nav-user" data-nav-user data-nav-private hidden></span>
+        <button type="button" class="btn btn-ghost btn-small" data-nav-signout data-nav-private hidden>Sign out</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="container auth-page">
+    <div class="auth-layout">
+      <section class="auth-intro">
+        <p class="eyebrow">Welcome back</p>
+        <h1>Sign in and keep practising.</h1>
+        <p class="auth-lead">
+          Pick up where you left off. Every talk you record is saved with its scores, notes and tips,
+          so you can see how you improve over time.
+        </p>
+        <ul class="auth-points">
+          <li>An overall score out of 100, with pace, clarity and vocal energy.</li>
+          <li>Plain-language notes on what worked and what to try next.</li>
+          <li>Recordings are analysed straight away and are never stored.</li>
+        </ul>
+      </section>
+
+      <section class="auth-card" aria-labelledby="login-card-heading">
+        <nav class="auth-tabs" aria-label="Account access">
+          <a class="auth-tab is-active" href="login.html" aria-current="page">Sign in</a>
+          <a class="auth-tab" href="register.html">Create account</a>
+        </nav>
+
+        <div id="auth-signed-in" class="alert alert-info" role="status" hidden></div>
+
+        <h2 id="login-card-heading" class="auth-card-title">Sign in to your account</h2>
+
+        <div id="login-error" class="alert alert-error" role="alert" hidden></div>
+
+        <form id="login-form" novalidate>
+          <div class="form-field">
+            <label for="email">Email</label>
+            <input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com" required>
+          </div>
+          <div class="form-field">
+            <label for="password">Password</label>
+            <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Your password" required>
+          </div>
+          <button type="submit" id="login-submit" class="btn btn-primary btn-large btn-block">Sign in</button>
+        </form>
+
+        <p class="auth-alt">New to SpeakerScore? <a href="register.html">Create an account</a></p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p><strong>SpeakerScore</strong>. Practise your talks, see your progress.</p>
+      <p>Recordings are analysed straight away and are not stored.</p>
+    </div>
+  </footer>
+
+  <script src="js/ui.js"></script>
+  <script src="js/login.js"></script>
+</body>
+</html>

@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f2eee3">
+  <meta name="description" content="SpeakerScore records a short talk and gives you clear feedback on your pace, clarity and vocal energy.">
+  <title>SpeakerScore · Practise your talks with clear feedback</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+</head>
+<body data-page="index">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html">
+        <svg class="brand-mark" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false">
+          <rect width="32" height="32" rx="7" fill="#433b25"></rect>
+          <rect x="7" y="13" width="3.2" height="6" rx="1.6" fill="#f7f3e8"></rect>
+          <rect x="12.4" y="8.5" width="3.2" height="15" rx="1.6" fill="#f7f3e8"></rect>
+          <rect x="17.8" y="11" width="3.2" height="10" rx="1.6" fill="#f7f3e8"></rect>
+          <rect x="23.2" y="14" width="3.2" height="4" rx="1.6" fill="#f7f3e8" opacity="0.7"></rect>
+        </svg>
+        <span>SpeakerScore</span>
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a class="nav-link" href="login.html" data-nav="login" data-nav-public>Sign in</a>
+        <a class="nav-link" href="register.html" data-nav="register" data-nav-public>Create account</a>
+        <a class="nav-link" href="dashboard.html" data-nav="dashboard" data-nav-private hidden>Dashboard</a>
+        <a class="nav-link" href="record.html" data-nav="record" data-nav-private hidden>Record</a>
+        <span class="nav-user" data-nav-user data-nav-private hidden></span>
+        <button type="button" class="btn btn-ghost btn-small" data-nav-signout data-nav-private hidden>Sign out</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="container landing">
+    <section class="hero" aria-labelledby="hero-heading">
+      <div class="hero-copy">
+        <p class="eyebrow">Public speaking practice</p>
+        <h1 id="hero-heading">Speak with <span class="scribble">confidence.<svg class="scribble-mark" viewBox="0 0 240 14" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M5 9 C 52 3, 96 11, 142 6 S 204 4, 235 8"></path><path d="M22 12 C 74 8, 128 13, 214 9"></path></svg></span><br>See how you sound.</h1>
+        <p class="lead">
+          SpeakerScore records a short talk and gives you a simple report on how you speak. You'll see
+          your pace, clarity and vocal energy, plus a few things to try next time.
+        </p>
+        <div class="button-row">
+          <a class="btn btn-primary btn-large" href="register.html" id="hero-primary">Create a free account</a>
+          <a class="btn btn-secondary btn-large" href="login.html" id="hero-secondary">Sign in</a>
+        </div>
+        <p class="hero-sample"><a href="report.html?demo=1">See a sample report</a></p>
+        <p class="hero-note">Works in Chrome and Edge with your camera and microphone. Nothing to install.</p>
+      </div>
+
+      <div class="hero-preview" aria-hidden="true">
+        <div class="preview-card">
+          <div class="preview-top">
+            <p class="preview-title">Talk report</p>
+            <span class="preview-badge">Preview</span>
+          </div>
+          <div class="preview-overall">
+            <span class="preview-score">78.4</span>
+            <span class="preview-outof">out of 100</span>
+          </div>
+          <div class="preview-rows">
+            <div class="preview-row">
+              <span class="preview-row-name">Pace</span>
+              <span class="preview-row-track"><span class="preview-row-fill positive" style="width: 86%"></span></span>
+              <span class="preview-row-val">86</span>
+            </div>
+            <div class="preview-row">
+              <span class="preview-row-name">Clarity</span>
+              <span class="preview-row-track"><span class="preview-row-fill neutral" style="width: 74%"></span></span>
+              <span class="preview-row-val">74</span>
+            </div>
+            <div class="preview-row">
+              <span class="preview-row-name">Vocal energy</span>
+              <span class="preview-row-track"><span class="preview-row-fill positive" style="width: 81%"></span></span>
+              <span class="preview-row-val">81</span>
+            </div>
+          </div>
+          <div class="preview-notes">
+            <p class="preview-line">Comfortable pace for a talk.</p>
+            <p class="preview-line preview-line-warn">Replace filler words with a short pause.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="features" aria-labelledby="how-heading">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">How it works</p>
+          <h2 id="how-heading">Three steps from practice to progress</h2>
+        </div>
+        <p>Record a short talk, let SpeakerScore measure how you speak, and use the report to sharpen your next one.</p>
+      </div>
+      <ol class="feature-grid">
+        <li class="feature-card">
+          <span class="feature-step" aria-hidden="true">01</span>
+          <h3>Record your talk</h3>
+          <p>
+            Use your camera and microphone to record up to 60 seconds. Watch it back before you decide
+            to analyse it.
+          </p>
+        </li>
+        <li class="feature-card">
+          <span class="feature-step" aria-hidden="true">02</span>
+          <h3>Get your analysis</h3>
+          <p>
+            SpeakerScore measures your speaking pace, filler words, pauses, pitch and loudness, and
+            writes down what you said with speech recognition.
+          </p>
+        </li>
+        <li class="feature-card">
+          <span class="feature-step" aria-hidden="true">03</span>
+          <h3>See your report</h3>
+          <p>
+            You get an overall score out of 100, three subscores, what we noticed and a few tips for
+            your next talk. Every session is saved so you can track your progress.
+          </p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="cta-band" aria-labelledby="cta-heading">
+      <div>
+        <h2 id="cta-heading">Ready to practise your next talk?</h2>
+        <p>Create an account and record your first 60-second talk today.</p>
+      </div>
+      <a class="btn btn-large cta-button" href="register.html" data-index-cta>Get started</a>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p><strong>SpeakerScore</strong>. Practise your talks, see your progress.</p>
+      <p>Recordings are analysed straight away and are not stored.</p>
+    </div>
+  </footer>
+
+  <script src="js/ui.js"></script>
+  <script src="js/index.js"></script>
+</body>
+</html>

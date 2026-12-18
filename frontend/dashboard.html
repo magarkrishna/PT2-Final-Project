@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f2eee3">
+  <title>Dashboard · SpeakerScore</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script>
+    /* Protected page: without a saved token go straight to the login page. */
+    if (!API.isLoggedIn()) { window.location.replace("login.html"); }
+  </script>
+</head>
+<body data-page="dashboard" data-requires-auth="true">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html">
+        <svg class="brand-mark" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false">
+          <rect width="32" height="32" rx="7" fill="#433b25"></rect>
+          <rect x="7" y="13" width="3.2" height="6" rx="1.6" fill="#f7f3e8"></rect>
+          <rect x="12.4" y="8.5" width="3.2" height="15" rx="1.6" fill="#f7f3e8"></rect>
+          <rect x="17.8" y="11" width="3.2" height="10" rx="1.6" fill="#f7f3e8"></rect>
+          <rect x="23.2" y="14" width="3.2" height="4" rx="1.6" fill="#f7f3e8" opacity="0.7"></rect>
+        </svg>
+        <span>SpeakerScore</span>
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a class="nav-link" href="login.html" data-nav="login" data-nav-public>Sign in</a>
+        <a class="nav-link" href="register.html" data-nav="register" data-nav-public>Create account</a>
+        <a class="nav-link" href="dashboard.html" data-nav="dashboard" data-nav-private hidden>Dashboard</a>
+        <a class="nav-link" href="record.html" data-nav="record" data-nav-private hidden>Record</a>
+        <span class="nav-user" data-nav-user data-nav-private hidden></span>
+        <button type="button" class="btn btn-ghost btn-small" data-nav-signout data-nav-private hidden>Sign out</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="container">
+    <div class="page-head">
+      <div>
+        <p class="eyebrow" id="dashboard-greeting">Your dashboard</p>
+        <h1>Dashboard</h1>
+        <p class="page-subtitle">See how your talks are going and open any report to look at the details.</p>
+      </div>
+      <a class="btn btn-primary" href="record.html">Record a new talk</a>
+    </div>
+
+    <div id="dashboard-error" class="alert alert-error" role="alert" hidden></div>
+    <button type="button" id="dashboard-retry" class="btn btn-secondary retry-button" hidden>Try again</button>
+
+    <p id="dashboard-loading" class="loading-line" role="status">
+      <span class="spinner" aria-hidden="true"></span>
+      Loading your dashboard…
+    </p>
+
+    <div id="dashboard-content" hidden>
+      <section class="stats-grid" aria-label="Summary of your talks">
+        <article class="card stat-card">
+          <p class="stat-label">Total sessions</p>
+          <p class="stat-value" id="stat-total">0</p>
+          <p class="stat-note">talks recorded in total</p>
+        </article>
+
+        <article class="card stat-card">
+          <p class="stat-label">Average score</p>
+          <p class="stat-value" id="stat-average">–</p>
+          <p class="stat-note">across analysed talks</p>
+        </article>
+
+        <article class="card stat-card">
+          <p class="stat-label">Best score</p>
+          <p class="stat-value" id="stat-best">–</p>
+          <p class="stat-note">your highest overall score</p>
+        </article>
+
+        <article class="card stat-card stat-card-categories">
+          <p class="stat-label">Category averages</p>
+          <ul class="category-list">
+            <li>
+              <div class="category-head">
+                <span>Pace</span>
+                <span class="category-value" id="stat-pace">–</span>
+              </div>
+              <div class="bar bar-thin"><span class="bar-fill" id="stat-pace-bar"></span></div>
+            </li>
+            <li>
+              <div class="category-head">
+                <span>Clarity</span>
+                <span class="category-value" id="stat-clarity">–</span>
+              </div>
+              <div class="bar bar-thin"><span class="bar-fill" id="stat-clarity-bar"></span></div>
+            </li>
+            <li>
+              <div class="category-head">
+                <span>Vocal energy</span>
+                <span class="category-value" id="stat-energy">–</span>
+              </div>
+              <div class="bar bar-thin"><span class="bar-fill" id="stat-energy-bar"></span></div>
+            </li>
+          </ul>
+        </article>
+      </section>
+
+      <section class="card trend-card" id="trend-card" aria-labelledby="trend-heading" hidden>
+        <div class="trend-head">
+          <h2 id="trend-heading">Score trend</h2>
+          <p class="trend-meta" id="trend-meta"></p>
+        </div>
+        <div class="trend-chart" id="trend-chart"></div>
+      </section>
+
+      <section class="card sessions-card" aria-labelledby="sessions-heading">
+        <div class="card-head">
+          <div>
+            <h2 id="sessions-heading">Recent sessions</h2>
+            <p class="muted">Newest first</p>
+          </div>
+
+          <div class="session-filters" id="session-filters" role="group" aria-label="Filter sessions" hidden>
+            <button type="button" class="filter-chip is-active" data-filter="all" aria-pressed="true">All <span class="filter-count" data-count="all">0</span></button>
+            <button type="button" class="filter-chip" data-filter="done" aria-pressed="false">Done <span class="filter-count" data-count="done">0</span></button>
+            <button type="button" class="filter-chip" data-filter="failed" aria-pressed="false">Failed <span class="filter-count" data-count="failed">0</span></button>
+          </div>
+        </div>
+
+        <div id="sessions-empty" class="empty-state" hidden>
+          <span class="empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="3" width="6" height="11" rx="3"></rect>
+              <path d="M5 11a7 7 0 0 0 14 0"></path>
+              <path d="M12 18v3"></path>
+              <path d="M9 21h6"></path>
+            </svg>
+          </span>
+          <h3>No talks yet</h3>
+          <p>When you record your first talk, it will show up here with its score and report.</p>
+          <a class="btn btn-primary" href="record.html">Record your first talk</a>
+        </div>
+
+        <div id="sessions-cols" class="session-cols" aria-hidden="true" hidden>
+          <span>Date</span>
+          <span>Status</span>
+          <span class="session-col-score">Score</span>
+          <span></span>
+        </div>
+        <ul id="sessions-list" class="session-list" hidden></ul>
+        <p id="sessions-filter-empty" class="filter-empty" hidden></p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p><strong>SpeakerScore</strong>. Practise your talks, see your progress.</p>
+      <p>Recordings are analysed straight away and are not stored.</p>
+    </div>
+  </footer>
+
+  <script src="js/ui.js"></script>
+  <script src="js/dashboard.js"></script>
+</body>
+</html>

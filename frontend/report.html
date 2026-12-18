@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f2eee3">
+  <title>Talk report · SpeakerScore</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script>
+    /* Protected page: without a saved token go straight to the login page.
+       The sample report (?demo=1) is public so visitors can see what they get. */
+    if (!API.isLoggedIn() && new URLSearchParams(window.location.search).get("demo") !== "1") {
+      window.location.replace("login.html");
+    }
+  </script>
+</head>
+<body data-page="report" data-requires-auth="true">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html">
+        <svg class="brand-mark" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false">
+          <rect width="32" height="32" rx="7" fill="#433b25"></rect>
+          <rect x="7" y="13" width="3.2" height="6" rx="1.6" fill="#f7f3e8"></rect>
+          <rect x="12.4" y="8.5" width="3.2" height="15" rx="1.6" fill="#f7f3e8"></rect>
+          <rect x="17.8" y="11" width="3.2" height="10" rx="1.6" fill="#f7f3e8"></rect>
+          <rect x="23.2" y="14" width="3.2" height="4" rx="1.6" fill="#f7f3e8" opacity="0.7"></rect>
+        </svg>
+        <span>SpeakerScore</span>
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a class="nav-link" href="login.html" data-nav="login" data-nav-public>Sign in</a>
+        <a class="nav-link" href="register.html" data-nav="register" data-nav-public>Create account</a>
+        <a class="nav-link" href="dashboard.html" data-nav="dashboard" data-nav-private hidden>Dashboard</a>
+        <a class="nav-link" href="record.html" data-nav="record" data-nav-private hidden>Record</a>
+        <span class="nav-user" data-nav-user data-nav-private hidden></span>
+        <button type="button" class="btn btn-ghost btn-small" data-nav-signout data-nav-private hidden>Sign out</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="container report-page">
+    <p class="back-link"><a id="report-back" href="dashboard.html">← Back to dashboard</a></p>
+
+    <!-- Loading -->
+    <p id="report-loading" class="loading-line" role="status" hidden>
+      <span class="spinner" aria-hidden="true"></span>
+      Loading your report…
+    </p>
+
+    <!-- No ?id= in the URL -->
+    <section id="report-empty" class="card state-card" aria-labelledby="empty-heading" hidden>
+      <div class="state-icon" aria-hidden="true">?</div>
+      <h1 id="empty-heading">No report selected</h1>
+      <p>Choose a talk from your dashboard to see its report.</p>
+      <div class="button-row">
+        <a class="btn btn-primary" href="dashboard.html">Go to dashboard</a>
+      </div>
+    </section>
+
+    <!-- The session could not be loaded (404, network problem, ...) -->
+    <section id="report-error" class="card state-card" aria-labelledby="error-heading" hidden>
+      <div class="state-icon state-icon-error" aria-hidden="true">!</div>
+      <h1 id="error-heading">We couldn't load this report</h1>
+      <p id="report-error-text" class="state-message"></p>
+      <div class="button-row">
+        <a class="btn btn-primary" href="dashboard.html">Back to dashboard</a>
+        <a class="btn btn-secondary" href="record.html">Record a talk</a>
+      </div>
+    </section>
+
+    <!-- The session exists but analysis failed (status === "failed") -->
+    <section id="report-failed" class="card state-card state-card-failed" aria-labelledby="failed-heading" hidden>
+      <div class="state-icon state-icon-error" aria-hidden="true">!</div>
+      <h1 id="failed-heading">This talk could not be analysed</h1>
+      <p id="failed-date" class="state-sub" hidden></p>
+      <div class="error-quote" role="alert">
+        <p class="error-quote-label">What went wrong</p>
+        <p id="failed-message"></p>
+      </div>
+      <p>You can record the talk again and we will analyse the new recording.</p>
+      <div class="button-row">
+        <a class="btn btn-primary" href="record.html">Record again</a>
+        <a class="btn btn-secondary" href="dashboard.html">Back to dashboard</a>
+      </div>
+    </section>
+
+    <!-- Done session: the full report -->
+    <div id="report-content" hidden>
+      <div class="page-head report-head">
+        <div>
+          <p class="eyebrow" id="report-eyebrow">Talk report</p>
+          <h1>Your talk report</h1>
+          <div class="report-meta" id="report-meta"></div>
+        </div>
+        <div class="report-actions">
+          <button type="button" id="copy-summary" class="btn btn-secondary">Copy summary</button>
+          <button type="button" id="print-report" class="btn btn-secondary">Print / Save PDF</button>
+          <a class="btn btn-primary" id="report-cta" href="record.html">Record another talk</a>
+        </div>
+      </div>
+
+      <section class="card overall-card" aria-labelledby="overall-heading">
+        <div class="score-ring" id="score-ring" role="img" aria-label="Overall score">
+          <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+            <circle class="ring-track" cx="60" cy="60" r="52"></circle>
+            <circle class="ring-value" id="ring-value" cx="60" cy="60" r="52"></circle>
+          </svg>
+          <div class="ring-center">
+            <span class="ring-band" id="ring-band"></span>
+            <span class="ring-score" id="overall-score">–</span>
+            <span class="ring-max">out of 100</span>
+          </div>
+        </div>
+        <div class="overall-copy">
+          <h2 id="overall-heading">Overall score</h2>
+          <p class="overall-note" id="overall-note"></p>
+          <p class="overall-detail">
+            Your overall score combines pace, clarity and vocal energy. Green is strong (80 or more),
+            ochre is fair (60 to 79) and terracotta means a little work is needed (below 60).
+          </p>
+        </div>
+      </section>
+
+      <div class="report-columns">
+        <section class="card" aria-labelledby="subscores-heading">
+          <h2 id="subscores-heading">Subscores</h2>
+
+          <div class="subscore-row">
+            <div class="subscore-head">
+              <span class="subscore-name">Pace</span>
+              <span class="subscore-value" id="sub-pace-value">–</span>
+            </div>
+            <div class="bar"><span class="bar-fill" id="sub-pace-bar"></span></div>
+          </div>
+
+          <div class="subscore-row">
+            <div class="subscore-head">
+              <span class="subscore-name">Clarity</span>
+              <span class="subscore-value" id="sub-clarity-value">–</span>
+            </div>
+            <div class="bar"><span class="bar-fill" id="sub-clarity-bar"></span></div>
+          </div>
+
+          <div class="subscore-row">
+            <div class="subscore-head">
+              <span class="subscore-name">Vocal energy</span>
+              <span class="subscore-value" id="sub-energy-value">–</span>
+            </div>
+            <div class="bar"><span class="bar-fill" id="sub-energy-bar"></span></div>
+          </div>
+        </section>
+
+        <section class="card" aria-labelledby="numbers-heading">
+          <h2 id="numbers-heading">Key numbers</h2>
+          <div class="tile-grid" id="key-numbers"></div>
+        </section>
+      </div>
+
+      <div class="report-details">
+        <section class="card" aria-labelledby="noticed-heading">
+          <h2 id="noticed-heading">What we noticed</h2>
+          <ul class="notice-list" id="noticed-list"></ul>
+        </section>
+
+        <div class="report-side">
+          <section class="card" aria-labelledby="tips-heading">
+            <h2 id="tips-heading">How to improve</h2>
+            <ol class="tips-list" id="tips-list"></ol>
+          </section>
+
+          <section class="card" aria-labelledby="transcript-heading">
+            <h2 id="transcript-heading">Transcript</h2>
+            <p class="transcript-text" id="transcript-text"></p>
+          </section>
+        </div>
+      </div>
+
+      <p class="report-footer">
+        <span>Analysis model</span>
+        <span class="model-badge" id="model-version">–</span>
+      </p>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p><strong>SpeakerScore</strong>. Practise your talks, see your progress.</p>
+      <p>Recordings are analysed straight away and are not stored.</p>
+    </div>
+  </footer>
+
+  <script src="js/ui.js"></script>
+  <script src="js/report.js"></script>
+</body>
+</html>
