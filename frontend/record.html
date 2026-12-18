@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f2eee3">
+  <title>Record your talk · SpeakerScore</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script>
+    /* Protected page: without a saved token go straight to the login page. */
+    if (!API.isLoggedIn()) { window.location.replace("login.html"); }
+  </script>
+</head>
+<body data-page="record" data-requires-auth="true">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html">
+        <svg class="brand-mark" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false">
+          <rect width="32" height="32" rx="7" fill="#433b25"></rect>
+          <rect x="7" y="13" width="3.2" height="6" rx="1.6" fill="#f7f3e8"></rect>
+          <rect x="12.4" y="8.5" width="3.2" height="15" rx="1.6" fill="#f7f3e8"></rect>
+          <rect x="17.8" y="11" width="3.2" height="10" rx="1.6" fill="#f7f3e8"></rect>
+          <rect x="23.2" y="14" width="3.2" height="4" rx="1.6" fill="#f7f3e8" opacity="0.7"></rect>
+        </svg>
+        <span>SpeakerScore</span>
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a class="nav-link" href="login.html" data-nav="login" data-nav-public>Sign in</a>
+        <a class="nav-link" href="register.html" data-nav="register" data-nav-public>Create account</a>
+        <a class="nav-link" href="dashboard.html" data-nav="dashboard" data-nav-private hidden>Dashboard</a>
+        <a class="nav-link" href="record.html" data-nav="record" data-nav-private hidden>Record</a>
+        <span class="nav-user" data-nav-user data-nav-private hidden></span>
+        <button type="button" class="btn btn-ghost btn-small" data-nav-signout data-nav-private hidden>Sign out</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="container">
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">Camera practice</p>
+        <h1>Record your talk</h1>
+        <p class="page-subtitle">Speak for 5 to 60 seconds. Your camera stays off until you turn it on, and you can play the recording back before you analyse it.</p>
+      </div>
+    </div>
+
+    <div class="record-layout">
+      <section class="card camera-card" aria-labelledby="camera-heading">
+        <h2 id="camera-heading" class="visually-hidden">Camera recorder</h2>
+
+        <div id="camera-error" class="alert alert-error" role="alert" hidden>
+          <p id="camera-error-text"></p>
+          <button type="button" id="camera-retry" class="btn btn-secondary btn-small">Try again</button>
+        </div>
+
+        <div class="camera-stage" id="camera-stage">
+          <div id="camera-placeholder" class="camera-placeholder">
+            <span class="spinner spinner-light" id="placeholder-spinner" aria-hidden="true" hidden></span>
+            <p id="camera-placeholder-text">Camera is off</p>
+          </div>
+          <video id="live-preview" class="camera-video camera-video-live" autoplay playsinline muted hidden></video>
+          <video id="playback-preview" class="camera-video" controls playsinline hidden></video>
+          <div id="rec-badge" class="rec-badge" hidden>
+            <span class="rec-dot" aria-hidden="true"></span>REC
+          </div>
+        </div>
+
+        <div id="mic-meter" class="mic-meter" hidden>
+          <span class="mic-meter-label">Mic level</span>
+          <span class="mic-meter-track"><span class="mic-meter-fill" id="mic-meter-fill"></span></span>
+          <span class="mic-warning" id="mic-warning" hidden>We're not hearing much. Check your microphone.</span>
+        </div>
+
+        <div class="record-controls">
+          <!-- 0) Camera is off: the user decides when to ask for it -->
+          <div id="controls-start" class="control-group">
+            <button type="button" id="start-camera-btn" class="btn btn-primary btn-large">Turn on camera</button>
+            <p class="hint">We'll ask for permission to use your camera and microphone. Nothing is recorded until you press Record.</p>
+          </div>
+
+          <!-- 1) Camera ready: waiting for the user to start -->
+          <div id="controls-idle" class="control-group" hidden>
+            <button type="button" id="record-btn" class="btn btn-record btn-large" disabled>
+              <span class="record-dot" aria-hidden="true"></span>Record
+            </button>
+            <p class="hint">Up to 60 seconds. Recording stops automatically at the limit. Tip: press Space to start or stop.</p>
+          </div>
+
+          <!-- 2) Recording in progress -->
+          <div id="controls-recording" class="control-group" hidden>
+            <p id="timer" class="timer">00:00</p>
+            <div class="record-progress" aria-hidden="true">
+              <span class="record-progress-fill" id="record-progress-fill"></span>
+              <span class="record-progress-tick" style="left: 8.333%"></span>
+            </div>
+            <button type="button" id="stop-btn" class="btn btn-dark btn-large">Stop</button>
+            <p class="hint">Recording stops automatically at 01:00.</p>
+          </div>
+
+          <!-- 3) Recording finished: play back, start over or analyse -->
+          <div id="controls-review" class="control-group" hidden>
+            <p id="recorded-summary" class="recorded-summary"></p>
+            <div class="button-row">
+              <button type="button" id="start-over-btn" class="btn btn-secondary btn-large">Start over</button>
+              <button type="button" id="analyse-btn" class="btn btn-primary btn-large">Analyse my talk</button>
+            </div>
+            <p id="min-duration-hint" class="hint hint-warn" hidden>
+              Your recording is shorter than 5 seconds. Choose Start over and record a little longer to analyse it.
+            </p>
+          </div>
+        </div>
+
+        <div id="analysing-panel" class="analysing-panel" role="status" aria-live="polite" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <p>Analysing your talk. This can take 30 to 90 seconds.</p>
+        </div>
+
+        <div id="upload-error" class="alert alert-error" role="alert" hidden></div>
+      </section>
+
+      <aside class="card tips-card" aria-labelledby="tips-heading">
+        <h2 id="tips-heading">Tips for a good recording</h2>
+        <ul class="check-list">
+          <li>Find a quiet spot and sit where the light falls on your face.</li>
+          <li>Look near the camera and speak as if you are talking to one person.</li>
+          <li>Aim for 20 to 60 seconds so there is enough to analyse.</li>
+          <li>Your recording is analysed straight away and is not stored.</li>
+        </ul>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p><strong>SpeakerScore</strong>. Practise your talks, see your progress.</p>
+      <p>Recordings are analysed straight away and are not stored.</p>
+    </div>
+  </footer>
+
+  <script src="js/ui.js"></script>
+  <script src="js/record.js"></script>
+</body>
+</html>
