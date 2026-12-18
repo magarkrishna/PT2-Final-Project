@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+data/
+cache/
+.cache/
+*.wav
+*.mp3
+*.webm
+*.mp4
+*.mov
