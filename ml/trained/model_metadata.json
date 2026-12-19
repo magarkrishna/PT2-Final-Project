@@ -1,0 +1,71 @@
+{
+  "embedding_model": "facebook/wav2vec2-base",
+  "classifier": "mlp128",
+  "classes": [
+    "angry",
+    "disgust",
+    "fearful",
+    "happy",
+    "neutral",
+    "sad",
+    "surprised"
+  ],
+  "weights": {
+    "angry": 0.6,
+    "disgust": 0.2,
+    "fearful": 0.3,
+    "happy": 1.0,
+    "neutral": 0.5,
+    "sad": 0.1,
+    "surprised": 0.9
+  },
+  "chunk_seconds": 3,
+  "pooling": "mean over wav2vec2 last_hidden_state frames",
+  "label_mapping": {
+    "01_neutral": "neutral",
+    "02_calm": "neutral (merged)",
+    "03_happy": "happy",
+    "04_sad": "sad",
+    "05_angry": "angry",
+    "06_fearful": "fearful",
+    "07_disgust": "disgust",
+    "08_surprised": "surprised"
+  },
+  "split_actors": {
+    "train": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16
+    ],
+    "validation": [
+      17,
+      18,
+      19,
+      20
+    ],
+    "test": [
+      21,
+      22,
+      23,
+      24
+    ]
+  },
+  "test_metrics": {
+    "accuracy": 0.5833333333333334,
+    "uar": 0.5773809523809523,
+    "macro_f1": 0.5734284028926886
+  }
+}

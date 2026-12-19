@@ -1,0 +1,405 @@
+import os
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+
+import joblib
+import librosa
+import numpy as np
+import torch
+from faster_whisper import WhisperModel
+from transformers import AutoFeatureExtractor, AutoModel
+
+_WHISPER_MODEL = None
+_WHISPER_TRIED = False
+
+ML_ROOT = Path(__file__).resolve().parents[1]
+_EMOTION_MODEL_ID = "facebook/wav2vec2-base"
+_EMOTION_ARTIFACT = ML_ROOT / "trained" / "audio_classifier.joblib"
+_HF_CACHE = Path(os.environ.get("HF_HOME", ML_ROOT / "cache" / "huggingface"))
+_DEFAULT_WEIGHTS = {
+    "angry": 0.6,
+    "disgust": 0.2,
+    "fearful": 0.3,
+    "happy": 1.0,
+    "neutral": 0.5,
+    "sad": 0.1,
+    "surprised": 0.9,
+}
+_EMOTION_BUNDLE = None
+_EMOTION_EXTRACTOR = None
+_EMOTION_MODEL = None
+_EMOTION_TRIED = False
+
+
+def init_whisper_model() -> None:
+    global _WHISPER_MODEL, _WHISPER_TRIED
+    if _WHISPER_TRIED:
+        return
+    _WHISPER_TRIED = True
+    try:
+        _WHISPER_MODEL = WhisperModel("tiny.en", device="cpu", compute_type="int8")
+    except Exception:
+        _WHISPER_MODEL = None
+
+
+def _get_whisper_model():
+    if not _WHISPER_TRIED:
+        init_whisper_model()
+    return _WHISPER_MODEL
+
+
+def init_emotion_model() -> None:
+    """Load wav2vec2 + trained classifier once, only if the artifact exists."""
+    global _EMOTION_BUNDLE, _EMOTION_EXTRACTOR, _EMOTION_MODEL, _EMOTION_TRIED
+    if _EMOTION_TRIED:
+        return
+    _EMOTION_TRIED = True
+    if not _EMOTION_ARTIFACT.exists():
+        return
+    try:
+        _EMOTION_BUNDLE = joblib.load(_EMOTION_ARTIFACT)
+        _EMOTION_EXTRACTOR = AutoFeatureExtractor.from_pretrained(
+            _EMOTION_MODEL_ID, cache_dir=str(_HF_CACHE)
+        )
+        _EMOTION_MODEL = AutoModel.from_pretrained(
+            _EMOTION_MODEL_ID, cache_dir=str(_HF_CACHE)
+        ).eval()
+    except Exception:
+        _EMOTION_BUNDLE = None
+        _EMOTION_EXTRACTOR = None
+        _EMOTION_MODEL = None
+
+
+def predict_vocal_confidence(y: np.ndarray, sr: int) -> tuple[float, str] | None:
+    """Return (vocal_confidence, model_version) from the trained model, or None."""
+    if not _EMOTION_TRIED:
+        init_emotion_model()
+    if _EMOTION_BUNDLE is None or _EMOTION_MODEL is None or _EMOTION_EXTRACTOR is None:
+        return None
+    try:
+        chunk_len = 3 * sr
+        chunks = []
+        for start in range(0, len(y), chunk_len):
+            chunk = y[start:start + chunk_len]
+            if len(chunk) >= sr:
+                chunks.append(chunk)
+        if not chunks:
+            return None
+
+        inputs = _EMOTION_EXTRACTOR(
+            chunks, sampling_rate=sr, return_tensors="pt", padding=True
+        )
+        lengths = _EMOTION_MODEL._get_feat_extract_output_lengths(
+            torch.tensor([len(c) for c in chunks])
+        )
+        with torch.no_grad():
+            hidden = _EMOTION_MODEL(**inputs).last_hidden_state
+        embeddings = np.stack(
+            [hidden[i, : int(length)].mean(dim=0).cpu().numpy()
+             for i, length in enumerate(lengths)]
+        ).astype(np.float32)
+
+        probabilities = _EMOTION_BUNDLE["model"].predict_proba(embeddings)
+        classes = _EMOTION_BUNDLE["classes"]
+        weights = _EMOTION_BUNDLE.get("weights", _DEFAULT_WEIGHTS)
+        mean_probabilities = probabilities.mean(axis=0)
+        vocal = sum(
+            float(prob) * float(weights.get(cls, 0.5))
+            for cls, prob in zip(classes, mean_probabilities)
+        )
+        return float(min(1.0, max(0.0, vocal))), "model-a-v1"
+    except Exception:
+        return None
+
+
+def _convert_to_wav(input_path: Path, wav_path: Path) -> None:
+    try:
+        result = subprocess.run(
+            ["ffmpeg", "-y", "-i", str(input_path),
+             "-vn", "-ac", "1", "-ar", "16000", str(wav_path)],
+            capture_output=True, text=True, timeout=60,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError("Audio conversion timed out.") from exc
+    if result.returncode != 0:
+        raise ValueError(
+            f"ffmpeg could not read the uploaded file: {result.stderr[-500:]}"
+        )
+
+
+def load_audio(input_path: Path) -> tuple[np.ndarray, int, float]:
+    with tempfile.TemporaryDirectory() as tmp:
+        wav_path = Path(tmp) / "audio.wav"
+        _convert_to_wav(input_path, wav_path)
+        y, sr = librosa.load(str(wav_path), sr=16000, mono=True)
+    duration = len(y) / sr if sr else 0.0
+    return y, sr, duration
+
+
+def speech_pause_features(y: np.ndarray, sr: int, duration: float) -> dict:
+    if duration <= 0 or len(y) == 0:
+        return {
+            "speech_ratio": 0.0,
+            "pause_count_per_min": 0.0,
+            "mean_pause_sec": 0.0,
+            "max_pause_sec": 0.0,
+        }
+
+    intervals = librosa.effects.split(y, top_db=30)
+    speech_seconds = float(sum(int(end) - int(start) for start, end in intervals) / sr)
+    speech_ratio = min(1.0, speech_seconds / duration)
+
+    pauses = []
+    for prev, curr in zip(intervals, intervals[1:]):
+        gap = (int(curr[0]) - int(prev[1])) / sr
+        if gap >= 0.4:
+            pauses.append(gap)
+
+    return {
+        "speech_ratio": float(speech_ratio),
+        "pause_count_per_min": float(len(pauses) / (duration / 60)),
+        "mean_pause_sec": float(np.mean(pauses)) if pauses else 0.0,
+        "max_pause_sec": float(np.max(pauses)) if pauses else 0.0,
+    }
+
+
+def loudness_pitch_features(y: np.ndarray, sr: int) -> dict:
+    if len(y) == 0:
+        return {"energy_std": 0.0, "pitch_std": 0.0}
+
+    intervals = librosa.effects.split(y, top_db=30)
+
+    # Loudness variation (dB) over voiced frames only.
+    rms = librosa.feature.rms(y=y, frame_length=2048, hop_length=512)[0]
+    centers = np.minimum(np.arange(len(rms)) * 512 + 1024, len(y) - 1)
+    voiced_samples = np.zeros(len(y), dtype=bool)
+    for start, end in intervals:
+        voiced_samples[int(start):int(end)] = True
+    voiced_rms = rms[voiced_samples[centers]]
+    if len(voiced_rms) > 1:
+        db = 20 * np.log10(voiced_rms + 1e-8)
+        energy_std = float(np.std(db))
+    else:
+        energy_std = 0.0
+
+    # Pitch variation (Hz) over voiced frames.
+    try:
+        f0, voiced_flag, _ = librosa.pyin(y, fmin=60, fmax=400, sr=sr)
+    except Exception:
+        f0, voiced_flag = None, None
+    if f0 is not None and voiced_flag is not None:
+        pitch_values = f0[voiced_flag & np.isfinite(f0)]
+    else:
+        pitch_values = np.array([])
+    pitch_std = float(np.std(pitch_values)) if len(pitch_values) > 1 else 0.0
+
+    return {"energy_std": energy_std, "pitch_std": pitch_std}
+
+
+def transcribe_wav(wav_path: Path) -> str:
+    model = _get_whisper_model()
+    if model is None:
+        return ""
+    try:
+        segments, _info = model.transcribe(str(wav_path))
+        return "".join(segment.text for segment in segments).strip()
+    except Exception:
+        return ""
+
+
+_FILLER_PHRASES = [
+    ["you", "know"],
+    ["sort", "of"],
+    ["kind", "of"],
+    ["um"],
+    ["uh"],
+    ["er"],
+    ["erm"],
+    ["hmm"],
+    ["like"],
+    ["actually"],
+    ["basically"],
+]
+
+
+def text_features(transcript: str, duration: float) -> dict:
+    words = re.findall(r"[A-Za-z']+", transcript)
+    tokens = [word.lower() for word in words]
+
+    filler_count = 0
+    i = 0
+    while i < len(tokens):
+        matched = False
+        for phrase in _FILLER_PHRASES:
+            n = len(phrase)
+            if tokens[i:i + n] == phrase:
+                filler_count += 1
+                i += n
+                matched = True
+                break
+        if not matched:
+            i += 1
+
+    word_count = len(words)
+    wpm = float(word_count / (duration / 60)) if word_count and duration > 0 else None
+    filler_rate = float(filler_count / word_count * 100) if word_count else 0.0
+    return {"wpm": wpm, "filler_count": filler_count, "filler_rate": filler_rate}
+
+
+def vocal_confidence_heuristic(energy_std: float, pitch_std: float, speech_ratio: float) -> float:
+    score = 0.30
+    score += 0.30 * min(1.0, max(0.0, energy_std) / 8)
+    score += 0.25 * min(1.0, max(0.0, pitch_std) / 45)
+    score += 0.15 * min(1.0, max(0.0, speech_ratio) / 0.75)
+    return float(min(1.0, max(0.0, score)))
+
+
+_PACE_ANCHORS = [(60, 35), (90, 55), (110, 72), (130, 90), (150, 95), (170, 85), (200, 60), (240, 35)]
+
+
+def _clamp(value: float, low: float = 0.0, high: float = 100.0) -> float:
+    return float(min(high, max(low, value)))
+
+
+def _pace_score(wpm: float | None) -> float:
+    if wpm is None:
+        return 70.0
+    if wpm <= _PACE_ANCHORS[0][0]:
+        return float(_PACE_ANCHORS[0][1])
+    if wpm >= _PACE_ANCHORS[-1][0]:
+        return float(_PACE_ANCHORS[-1][1])
+    for (x0, y0), (x1, y1) in zip(_PACE_ANCHORS, _PACE_ANCHORS[1:]):
+        if x0 <= wpm <= x1:
+            return float(y0 + (wpm - x0) * (y1 - y0) / (x1 - x0))
+    return 70.0
+
+
+def _impact(score: float) -> str:
+    if score >= 80:
+        return "positive"
+    if score >= 60:
+        return "neutral"
+    return "negative"
+
+
+def build_scores(audio: dict, model_version: str = "rules-v1") -> dict:
+    wpm = audio["wpm"]
+    filler_rate = audio["filler_rate"]
+    pause_rate = audio["pause_count_per_min"]
+    vocal = audio["vocal_confidence"]
+
+    pace = round(_pace_score(wpm), 1)
+    clarity = round(_clamp(100 - 8 * filler_rate - 4 * max(0.0, pause_rate - 8)), 1)
+    energy = round(100 * vocal, 1)
+    overall = round(0.35 * pace + 0.30 * clarity + 0.35 * energy, 1)
+
+    filler_score = round(_clamp(100 - 8 * filler_rate), 1)
+    pause_score = round(
+        _clamp(100 - 4 * max(0.0, pause_rate - 8) - 15 * max(0.0, 2 - pause_rate)), 1
+    )
+
+    if wpm is None:
+        pace_value, pace_text = "No transcript", "No speech was detected in the recording."
+    elif wpm > 175:
+        pace_value, pace_text = f"{wpm:.0f} words/min", "Your pace is quite fast; consider slowing down."
+    elif wpm < 110:
+        pace_value, pace_text = f"{wpm:.0f} words/min", "Your pace is quite slow; consider speaking a little faster."
+    else:
+        pace_value, pace_text = f"{wpm:.0f} words/min", "Comfortable pace for a talk."
+
+    if audio["filler_count"] == 0:
+        filler_text = "No filler words detected."
+    elif filler_rate > 5:
+        filler_text = "Filler words are frequent; replace them with a short pause."
+    else:
+        filler_text = "Filler word use is under control."
+
+    if pause_rate < 2:
+        pause_text = "Add short pauses between ideas."
+    elif pause_rate > 8:
+        pause_text = "Pauses are very frequent; check that they are intentional."
+    else:
+        pause_text = "Pauses are well distributed."
+
+    if vocal < 0.5:
+        vocal_text = "Vary your volume and emphasis to sound more energetic."
+    else:
+        vocal_text = "Good vocal energy."
+
+    explanation = [
+        {"factor": "Pace", "value": pace_value, "score": pace, "impact": _impact(pace), "text": pace_text},
+        {"factor": "Filler words", "value": f"{audio['filler_count']} ({filler_rate:.1f} per 100 words)",
+         "score": filler_score, "impact": _impact(filler_score), "text": filler_text},
+        {"factor": "Pauses", "value": f"{pause_rate:.1f} per minute",
+         "score": pause_score, "impact": _impact(pause_score), "text": pause_text},
+        {"factor": "Vocal energy", "value": f"{vocal:.2f} out of 1",
+         "score": energy, "impact": _impact(energy), "text": vocal_text},
+    ]
+
+    tips = []
+    if wpm is None:
+        tips.append("Speak a few sentences so your talk can be assessed.")
+    if wpm is not None and wpm > 175:
+        tips.append("Slow down a little so the audience can follow you.")
+    if wpm is not None and wpm < 110:
+        tips.append("Pick up the pace a little; aim for a steadier rhythm.")
+    if filler_rate > 5:
+        tips.append("Replace filler words with a short pause.")
+    if pause_rate < 2:
+        tips.append("Add short pauses between ideas.")
+    if vocal < 0.5:
+        tips.append("Vary your volume and emphasis to sound more confident.")
+    if not tips:
+        tips.append("Good balance of pace and clarity.")
+    tips = tips[:5]
+
+    return {
+        "overall": overall,
+        "subscores": {"pace": pace, "clarity": clarity, "energy": energy},
+        "explanation": explanation,
+        "tips": tips,
+        "model_version": model_version,
+    }
+
+
+def analyze_audio_file(input_path: Path) -> dict:
+    with tempfile.TemporaryDirectory() as tmp:
+        wav_path = Path(tmp) / "audio.wav"
+        _convert_to_wav(input_path, wav_path)
+        y, sr = librosa.load(str(wav_path), sr=16000, mono=True)
+        duration = len(y) / sr if sr else 0.0
+        if duration <= 0 or len(y) == 0:
+            raise ValueError("The uploaded file does not contain readable audio.")
+
+        audio: dict = {}
+        audio.update(speech_pause_features(y, sr, duration))
+        audio.update(loudness_pitch_features(y, sr))
+        transcript = transcribe_wav(wav_path)
+        audio["transcript"] = transcript
+        audio.update(text_features(transcript, duration))
+        model_prediction = predict_vocal_confidence(y, sr)
+        if model_prediction is not None:
+            audio["vocal_confidence"], model_version = model_prediction
+        else:
+            audio["vocal_confidence"] = vocal_confidence_heuristic(
+                audio["energy_std"], audio["pitch_std"], audio["speech_ratio"]
+            )
+            model_version = "rules-v1"
+
+    scores = build_scores(audio, model_version=model_version)
+    return {"duration": float(duration), "audio": audio, "scores": scores}
+
+
+def analyze_upload(data: bytes, filename: str) -> dict:
+    suffix = Path(filename or "").suffix.lower()
+    if not re.fullmatch(r"\.[a-z0-9]{1,10}", suffix or ""):
+        suffix = ".bin"
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+        tmp.write(data)
+        input_path = Path(tmp.name)
+    try:
+        return analyze_audio_file(input_path)
+    finally:
+        input_path.unlink(missing_ok=True)
