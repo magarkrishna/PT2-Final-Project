@@ -115,14 +115,33 @@ Full shapes are in [`docs/contract.md`](docs/contract.md).
 
 ## ML model and training
 
-The ML service uses one team model for `vocal_confidence`: a vocal-energy classifier
-trained or adapted on RAVDESS speech clips (CREMA-D optional) with a speaker-independent
-split. Evaluation (accuracy, UAR, macro-F1, confusion matrix) is saved under `ml/results/`;
-small model artifacts live under `ml/trained/`. The service also works without the model
-file using a loudness/pitch heuristic and `model_version: "rules-v1"`.
+The ML service uses one team model for `vocal_confidence`: frozen `facebook/wav2vec2-base`
+embeddings (mean-pooled, 768-d) feed a small MLP-128 classifier head trained on the RAVDESS
+speech clips with a speaker-independent split (actors 1–16 train, 17–20 validation, 21–24
+test; calm merged into neutral, 7 classes). On the held-out test actors it reaches accuracy
+0.583, UAR 0.577 and macro-F1 0.573 (MFCC + logistic-regression baseline: 0.363 / 0.372 /
+0.366). Metrics and plots are in `ml/results/` (`metrics.json`, `confusion_matrix.png`, ...);
+the small classifier artifact and model card are in `ml/trained/`
+(`audio_classifier.joblib`, 1.6 MB, and `model_metadata.json`). See `ml/README.md` for the
+full pipeline, formulas and limitations.
 
-Training packages belong in `ml/requirements.txt`; the reproducible script is
-`ml/train_audio.py`. Datasets, caches and raw recordings are ignored by Git.
+Two pretrained models are helpers, not our trained artifact: `Systran/faster-whisper-tiny.en`
+(transcript) and `facebook/wav2vec2-base` (vocal-confidence embeddings). They are not
+committed; `ml/Dockerfile` downloads both into the Hugging Face cache
+(`HF_HOME=/app/cache/huggingface`) at image build time so the container needs no network at
+runtime. That makes the first `ml-service` build take a few minutes and adds roughly 450 MB
+of model weights to the image.
+
+To retrain the head (RAVDESS from Zenodo record 1188976, extracted to `ml/data/ravdess/`,
+ignored by Git):
+
+```bash
+cd ml
+python train_audio.py --ravdess data/ravdess --out trained --results results --cache-dir cache/huggingface
+```
+
+The service also works without the model file using a loudness/pitch heuristic and
+`model_version: "rules-v1"`. Datasets, caches and raw recordings are ignored by Git.
 
 ## Troubleshooting
 
@@ -138,6 +157,8 @@ Training packages belong in `ml/requirements.txt`; the reproducible script is
 - **The ML service is still starting**: the first start loads Torch, Whisper and the vocal
   model, so `ml-service` can take about a minute before `docker compose ps` shows it healthy.
   The backend and frontend wait for it; `docker compose logs -f ml-service` shows progress.
+  The first `ml-service` build also downloads Whisper `tiny.en` and `wav2vec2-base`
+  (~450 MB) into the image cache, so it takes a few minutes longer than the other images.
 - **Rebuild after changing dependencies**: when `backend/requirements.txt` or
   `ml/requirements.txt` changes, rebuild with `docker compose up -d --build backend ml-service`.
   The frontend files are copied into the image as well, so rebuild `frontend` after changing
