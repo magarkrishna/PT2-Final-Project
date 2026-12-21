@@ -171,9 +171,24 @@
     box.hidden = false;
   }
 
+  function initPasswordToggles() {
+    $all("[data-password-toggle]").forEach(function (button) {
+      var input = document.getElementById(button.getAttribute("aria-controls"));
+      if (!input) return;
+      button.addEventListener("click", function () {
+        var reveal = input.type === "password";
+        input.type = reveal ? "text" : "password";
+        button.textContent = reveal ? "Hide" : "Show";
+        button.setAttribute("aria-label", reveal ? "Hide password" : "Show password");
+        button.setAttribute("aria-pressed", reveal ? "true" : "false");
+      });
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     initHeader();
     initAuthNotice();
+    initPasswordToggles();
   });
 
   window.UI = {

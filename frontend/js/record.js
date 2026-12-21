@@ -22,6 +22,8 @@
 
   var MAX_SECONDS = 60;
   var MIN_SECONDS = 5;
+  var MAX_FILE_BYTES = 200 * 1024 * 1024;
+  var UPLOAD_EXTENSIONS = /\.(mp3|wav|m4a|mp4|mov|webm)$/i;
 
   document.addEventListener("DOMContentLoaded", function () {
     /* ---- element references ------------------------------------------- */
@@ -56,6 +58,14 @@
 
     var analysingPanel = document.getElementById("analysing-panel");
     var uploadError = document.getElementById("upload-error");
+    var fileInput = document.getElementById("recording-file");
+    var fileInfo = document.getElementById("selected-file-info");
+    var uploadAnalyseButton = document.getElementById("upload-analyse-btn");
+    var uploadClearButton = document.getElementById("upload-clear-btn");
+    var externalUploadStatus = document.getElementById("external-upload-status");
+    var externalUploadError = document.getElementById("external-upload-error");
+    var sampleButtons = Array.prototype.slice.call(document.querySelectorAll("[data-sample]"));
+    var selectedFile = null;
 
     /* ---- recording state ------------------------------------------------ */
     var stream = null;           /* active MediaStream (camera + microphone) */
@@ -200,6 +210,8 @@
     /* state: "off" | "idle" | "recording" | "review" | "uploading" */
     function setState(next) {
       state = next;
+      fileInput.disabled = next === "recording" || uploading;
+      sampleButtons.forEach(function (button) { button.disabled = next === "recording" || uploading; });
       controlsStart.hidden = next !== "off";
       controlsIdle.hidden = next !== "idle";
       controlsRecording.hidden = next !== "recording";
@@ -499,6 +511,99 @@
     }
 
     /* ---- upload & analysis ------------------------------------------------ */
+    function sizeLabel(bytes) {
+      return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+    }
+
+    function fileProblem(file) {
+      if (!file || !file.size) return "Choose a non-empty audio or video file.";
+      if (file.size > MAX_FILE_BYTES) return "That recording is too large. The maximum size is 200 MB.";
+      if (!UPLOAD_EXTENSIONS.test(file.name || "")) {
+        return "Use an MP3, WAV, M4A, MP4, MOV or WebM recording.";
+      }
+      return "";
+    }
+
+    function showSelectedFile() {
+      var error = selectedFile ? fileProblem(selectedFile) : "";
+      fileInfo.textContent = selectedFile
+        ? selectedFile.name + " (" + sizeLabel(selectedFile.size) + ")"
+        : "No file selected";
+      uploadAnalyseButton.disabled = !selectedFile || Boolean(error) || uploading;
+      uploadClearButton.disabled = !selectedFile || uploading;
+      if (error) UI.showError(externalUploadError, error);
+      else UI.hideError(externalUploadError);
+    }
+
+    function setExternalBusy(busy, message) {
+      uploading = busy;
+      fileInput.disabled = busy || state === "recording";
+      uploadAnalyseButton.disabled = busy || !selectedFile || Boolean(selectedFile && fileProblem(selectedFile));
+      uploadClearButton.disabled = busy || !selectedFile;
+      sampleButtons.forEach(function (button) { button.disabled = busy || state === "recording"; });
+      externalUploadStatus.hidden = !busy;
+      externalUploadStatus.textContent = busy ? (message || "Uploading and analysing your recording…") : "";
+    }
+
+    async function submitFile(file, filename) {
+      var error = fileProblem({ name: filename, size: file.size });
+      if (error) throw new Error(error);
+      var formData = new window.FormData();
+      formData.append("video", file, filename);
+      var session = await API.createSession(formData);
+      if (!session || session.id === undefined || session.id === null) {
+        throw new Error("The server returned an unexpected response. Please try again.");
+      }
+      /* A failed analysis still stores the recording: the report explains why
+         and provides protected playback when media_url is available. */
+      window.location.href = "report.html?id=" + encodeURIComponent(session.id);
+    }
+
+    async function analyseSelectedFile() {
+      if (uploading || state === "recording" || !selectedFile) return;
+      UI.hideError(externalUploadError);
+      var problem = fileProblem(selectedFile);
+      if (problem) return UI.showError(externalUploadError, problem);
+      setExternalBusy(true, "Uploading " + selectedFile.name + " for analysis…");
+      try {
+        await submitFile(selectedFile, selectedFile.name);
+      } catch (error) {
+        UI.showError(externalUploadError, error.message || "Could not upload your recording.");
+      } finally {
+        setExternalBusy(false);
+      }
+    }
+
+    async function analyseSample(kind) {
+      if (uploading || state === "recording") return;
+      var fileName = kind === "female" ? "sample-female.mp3" : "sample-male.mp3";
+      UI.hideError(externalUploadError);
+      setExternalBusy(true, "Loading and analysing the " + kind + " sample…");
+      try {
+        var blob = await API.getBundledSample("assets/samples/" + fileName);
+        await submitFile(blob, fileName);
+      } catch (error) {
+        UI.showError(externalUploadError, error.message || "Could not analyse the sample.");
+      } finally {
+        setExternalBusy(false);
+      }
+    }
+
+    fileInput.addEventListener("change", function () {
+      selectedFile = fileInput.files && fileInput.files.length ? fileInput.files[0] : null;
+      showSelectedFile();
+    });
+    uploadClearButton.addEventListener("click", function () {
+      if (uploading) return;
+      fileInput.value = "";
+      selectedFile = null;
+      showSelectedFile();
+    });
+    uploadAnalyseButton.addEventListener("click", analyseSelectedFile);
+    sampleButtons.forEach(function (button) {
+      button.addEventListener("click", function () { analyseSample(button.getAttribute("data-sample")); });
+    });
+
     async function analyse() {
       if (uploading || state !== "review" || !recordedBlob) return;
       if (recordedDuration < MIN_SECONDS) return;
@@ -511,26 +616,10 @@
       setState("uploading");
 
       var extension = recordedBlob.type.indexOf("mp4") !== -1 ? "mp4" : "webm";
-      var formData = new window.FormData();
-      formData.append("video", recordedBlob, "talk-" + Date.now() + "." + extension);
-
       try {
-        var session = await API.createSession(formData);
-
-        if (session && session.status === "failed") {
-          var message = session.error && String(session.error).trim()
-            ? String(session.error)
-            : "The analysis service could not process your recording. Please try again.";
-          throw new Error(message);
-        }
-        if (!session || session.id === undefined || session.id === null) {
-          throw new Error("The server returned an unexpected response. Please try again.");
-        }
-
-        /* Done: open the report (pagehide stops the camera tracks). */
-        window.location.href = "report.html?id=" + encodeURIComponent(session.id);
+        await submitFile(recordedBlob, "talk-" + Date.now() + "." + extension);
       } catch (error) {
-        /* Failed request or status "failed": show the message and allow retrying. */
+        /* Upload/network failure: keep the recorded blob so the user can retry. */
         uploading = false;
         setState("review");
         analyseButton.disabled = false;
