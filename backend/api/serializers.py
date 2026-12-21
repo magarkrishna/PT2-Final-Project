@@ -1,3 +1,4 @@
+
 """Shape helpers for the JSON returned by the API.
 
 The contract fixes the exact keys, so the shapes are built explicitly rather
@@ -54,6 +55,13 @@ def serialize_session_detail(session):
     if not isinstance(model_version, str):
         model_version = ""
 
+    # Provide a protected endpoint for retrieving the original recording.
+    media_url = (
+        f"/api/sessions/{session.id}/media"
+        if session.recording
+        else ""
+    )
+
     return {
         "id": session.id,
         "status": session.status,
@@ -66,4 +74,5 @@ def serialize_session_detail(session):
         "model_version": model_version,
         "audio": audio,
         "error": session.error or "",
+        "media_url": media_url,
     }

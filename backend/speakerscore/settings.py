@@ -138,6 +138,13 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = "static/"
+
+# Media storage for uploaded recordings
+MEDIA_ROOT = Path(
+    os.environ.get("MEDIA_ROOT") or (BASE_DIR / "media")
+)
+MEDIA_URL = "/media/"
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 

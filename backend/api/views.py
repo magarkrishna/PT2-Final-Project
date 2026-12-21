@@ -1,17 +1,26 @@
+
 """API views for SpeakerScore: auth, sessions, dashboard stats, health."""
 import logging
 import math
+import mimetypes
 import os
+import uuid
 from collections.abc import Mapping
 
 import requests
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.files.base import ContentFile
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.db.models import Q
-from django.http import HttpResponseNotFound, HttpResponseServerError, JsonResponse
+from django.http import (
+    FileResponse,
+    HttpResponseNotFound,
+    HttpResponseServerError,
+    JsonResponse,
+)
 from rest_framework import status
 from rest_framework.authentication import TokenAuthentication
 from rest_framework.authtoken.models import Token
@@ -28,7 +37,7 @@ from .serializers import (
 
 logger = logging.getLogger(__name__)
 
-# Maximum accepted recording size: 200 MB (matches the upload settings).
+# Maximum accepted recording size: 200 MB.
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 ML_REQUEST_TIMEOUT = 300
 
@@ -208,6 +217,23 @@ def _ml_filename(original_name):
     return name
 
 
+def _stored_recording_filename(original_name):
+    """Generate a unique safe filename while preserving its extension."""
+    name = os.path.basename((original_name or "").replace("\\", "/")).strip()
+    _, extension = os.path.splitext(name)
+
+    # Preserve valid extensions. Unknown or unsafe extensions use .webm.
+    if (
+        not extension
+        or len(extension) > 11
+        or not extension[1:].isascii()
+        or not extension[1:].isalnum()
+    ):
+        extension = ".webm"
+
+    return f"{uuid.uuid4().hex}{extension.lower()}"
+
+
 def _ml_error_message(response):
     """Readable error for a non-2xx ML response."""
     detail = ""
@@ -282,7 +308,7 @@ def _parse_ml_result(payload):
 
 
 def _mark_failed(session, message):
-    """Store a readable failure on the session and return the 201 detail."""
+    """Store a readable failure without deleting the saved recording."""
     session.status = Session.Status.FAILED
     session.duration = None
     session.overall_score = None
@@ -335,8 +361,7 @@ class SessionListCreateView(ProtectedAPIView):
                 400,
             )
 
-        # The row is created before calling the ML service so that even a
-        # crashed/timed-out analysis leaves a failed session behind.
+        # Create the session before analysis so failed analysis is recorded.
         session = Session.objects.create(
             user=request.user,
             status=Session.Status.FAILED,
@@ -350,11 +375,37 @@ class SessionListCreateView(ProtectedAPIView):
                 pass
             content = video.read()
         except Exception:
-            logger.exception("Could not read the uploaded video for session %s", session.pk)
+            logger.exception(
+                "Could not read the uploaded video for session %s",
+                session.pk,
+            )
             return _mark_failed(
                 session, "Could not read the uploaded video. Please try again."
             )
 
+        # Save the original recording BEFORE calling the ML service.
+        # The saved file remains available even if analysis fails.
+        try:
+            recording_name = _stored_recording_filename(
+                getattr(video, "name", "")
+            )
+            session.recording.save(
+                recording_name,
+                ContentFile(content),
+                save=True,
+            )
+        except Exception:
+            logger.exception(
+                "Could not save the uploaded recording for session %s",
+                session.pk,
+            )
+            return _mark_failed(
+                session,
+                "Could not save the uploaded recording. Please try again.",
+            )
+
+        # The ML service expects a .webm filename.
+        # The original file extension is preserved in permanent storage.
         filename = _ml_filename(getattr(video, "name", ""))
         content_type = getattr(video, "content_type", None) or "video/webm"
         analyze_url = f"{settings.ML_SERVICE_URL.rstrip('/')}/analyze"
@@ -382,11 +433,12 @@ class SessionListCreateView(ProtectedAPIView):
             )
         except Exception:
             logger.exception(
-                "Unexpected error calling the ML service for session %s", session.pk
+                "Unexpected error calling the ML service for session %s",
+                session.pk,
             )
             return _mark_failed(
                 session,
-                "Something went wrong while contacting the analysis service. Please try again.",
+                "Something went wrong while contacting the ML service. Please try again.",
             )
 
         if not (200 <= getattr(ml_response, "status_code", 0) < 300):
@@ -443,6 +495,49 @@ class SessionDetailView(ProtectedAPIView):
         if session is None:
             return error_response("Session not found.", 404)
         return Response(serialize_session_detail(session))
+
+
+# ---------------------------------------------------------------------------
+# Protected recording playback
+# ---------------------------------------------------------------------------
+
+class SessionMediaView(ProtectedAPIView):
+    """Stream the original recording to its authenticated owner."""
+
+    def get(self, request, pk):
+        pk = int(pk)
+
+        if pk < 1 or pk > 9223372036854775807:
+            return error_response("Recording not found.", 404)
+
+        # Filtering by user prevents access to another user's recording.
+        session = Session.objects.filter(
+            pk=pk,
+            user=request.user,
+        ).first()
+
+        if session is None or not session.recording:
+            return error_response("Recording not found.", 404)
+
+        try:
+            recording_file = session.recording.open("rb")
+        except (FileNotFoundError, OSError, ValueError):
+            return error_response("Recording not found.", 404)
+
+        content_type, _ = mimetypes.guess_type(session.recording.name)
+        filename = os.path.basename(session.recording.name) or "recording"
+
+        response = FileResponse(
+            recording_file,
+            as_attachment=False,
+            filename=filename,
+            content_type=content_type or "application/octet-stream",
+        )
+
+        # Prevent private recordings from being stored in shared caches.
+        response["Cache-Control"] = "private, no-store"
+
+        return response
 
 
 # ---------------------------------------------------------------------------
