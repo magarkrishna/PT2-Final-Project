@@ -17,13 +17,15 @@ RUN pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0+c
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-COPY . /app
-
 # Bake the Hugging Face models into the image so /analyze needs no network at runtime:
 #   Systran/faster-whisper-tiny.en (transcript) and facebook/wav2vec2-base (vocal-confidence embeddings).
 # Both are loaded once at start-up by ml/app/analyzer.py from HF_HOME (/app/cache/huggingface).
+# This layer runs BEFORE copying the app code so source changes reuse the ~450 MB model cache
+# instead of downloading it again on every rebuild.
 RUN mkdir -p /app/cache/huggingface \
     && python -c "from faster_whisper import WhisperModel; from transformers import AutoFeatureExtractor, AutoModel; WhisperModel('tiny.en', device='cpu', compute_type='int8'); AutoFeatureExtractor.from_pretrained('facebook/wav2vec2-base', cache_dir='/app/cache/huggingface'); AutoModel.from_pretrained('facebook/wav2vec2-base', cache_dir='/app/cache/huggingface')"
+
+COPY . /app
 
 EXPOSE 5000
 
