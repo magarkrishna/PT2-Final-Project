@@ -1,3 +1,4 @@
+
 from django.conf import settings
 from django.db import models
 
@@ -14,6 +15,14 @@ class Session(models.Model):
         on_delete=models.CASCADE,
         related_name="sessions",
     )
+
+    # Store the original uploaded recording.
+    recording = models.FileField(
+        upload_to="recordings/",
+        blank=True,
+        max_length=255,
+    )
+
     status = models.CharField(
         max_length=10,
         choices=Status.choices,
