@@ -137,6 +137,12 @@ the small classifier artifact and model card are in `ml/trained/`
 (`audio_classifier.joblib`, 1.6 MB, and `model_metadata.json`). See `ml/README.md` for the
 full pipeline, formulas and limitations.
 
+Recordings with no speech are failed closed rather than scored optimistically:
+near-silence, constant room tone or loud non-speech noise (clapping, music, footsteps)
+with no credible transcript (Whisper `no_speech_prob` above 0.6 is discarded) get
+`overall` and every subscore `0.0`, `rules-v1`, and an explanation that no speech was
+detected; the session is still `done` and the recording stays playable.
+
 Two pretrained models are helpers, not our trained artifact: `Systran/faster-whisper-tiny.en`
 (transcript) and `facebook/wav2vec2-base` (vocal-confidence embeddings). They are not
 committed; `ml/Dockerfile` downloads both into the Hugging Face cache
@@ -178,6 +184,12 @@ The service also works without the model file using a loudness/pitch heuristic a
 - **A report says "failed"**: the backend could not reach the ML service. Check
   `docker compose ps` and `docker compose logs --tail 50 ml-service backend`, make sure
   `http://localhost:5000/health` answers, then record again.
+- **A report shows 0 / "No speech was detected"**: silent clips, a muted microphone,
+  constant room tone or loud non-speech noise (clapping, music, footsteps) are
+  deliberately scored `0.0` on every subscore instead of an inflated score, and the
+  session is saved as `done` (so it counts in dashboard totals and averages). If you did
+  speak, check that the browser uses the right microphone, keep background noise down and
+  record or upload a clear 5–60 s talk.
 - **Recordings use disk space**: every upload is stored in the `media_data` volume (kept on
   `done` and `failed` sessions alike). Check them with
   `docker compose exec backend ls -lh /app/media` or `docker volume ls`; a `video/webm`
