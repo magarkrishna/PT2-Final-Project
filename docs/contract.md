@@ -193,6 +193,9 @@ Rules:
 - `duration`: seconds or `null`.
 - `overall_score`: 0–100 or `null` when failed.
 - `subscores`: keys `pace`, `clarity`, `energy`, each 0–100; `{}` when failed.
+- A `done` session can have a zero score: when no speech is detected (silent or
+  non-speech audio) `overall_score` and all three subscores are `0.0` (see section 5).
+  It stays `done` (not `failed`) and counts in dashboard totals and averages.
 - `explanation`: list of items with exactly `factor` (string), `value` (string), `score`
   (0–100), `impact` (`positive` | `neutral` | `negative`), `text` (string).
 - `tips`: list of strings.
@@ -269,6 +272,21 @@ Returns `{"status":"ok"}`.
   file extension.
 - If the model file is absent, `/analyze` still returns this full shape using the
   loudness/pitch heuristic for `vocal_confidence` and `"model_version": "rules-v1"`.
+- **No speech (silence or non-speech audio) → `200 OK` with zero scores.** When the
+  recording has no voiced speech (near-silence or constant room tone) or no credible
+  transcribed words at any volume or speech activity (loud clapping, footsteps, music or
+  other non-speech noise), `/analyze` returns the normal shape with:
+  `audio.transcript: ""`, `audio.wpm: null`, `audio.vocal_confidence: 0.0`,
+  `audio.energy_std: 0.0`, `audio.pitch_std: 0.0`, `audio.filler_count: 0`,
+  `audio.filler_rate: 0.0`; `scores.overall: 0.0`,
+  `scores.subscores: { "pace": 0.0, "clarity": 0.0, "energy": 0.0 }`; four explanation
+  items saying no speech was detected (each `score: 0.0`, `impact: "negative"`); 1–5
+  tips; and `scores.model_version: "rules-v1"`. Whisper and the vocal model are skipped on
+  this path; Whisper segments with `no_speech_prob` above 0.6 are discarded so
+  hallucinations over noise do not count as words. The backend stores the result as a
+  `done` session with `overall_score: 0.0` (not `failed`). Other `audio` values
+  (`speech_ratio`, pause metrics) may be non-zero when voiced activity was detected but
+  no words were transcribed.
 - All required `audio` keys from section 4 must always be present.
 
 Backend copies the ML result into Session detail as follows:
