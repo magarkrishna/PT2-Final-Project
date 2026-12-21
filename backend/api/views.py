@@ -37,7 +37,6 @@ from .serializers import (
 
 logger = logging.getLogger(__name__)
 
-# Maximum accepted recording size: 200 MB.
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 ML_REQUEST_TIMEOUT = 300
 
@@ -104,26 +103,39 @@ class HealthView(PublicAPIView):
 class RegisterView(PublicAPIView):
     def post(self, request):
         data = request.data
+
         if not isinstance(data, Mapping):
-            return error_response("Invalid request body. Send a JSON object.", 400)
+            return error_response(
+                "Invalid request body. Send a JSON object.", 400
+            )
 
         name = data.get("name")
         email = data.get("email")
         password = data.get("password")
 
-        if not all(isinstance(value, str) for value in (name, email, password)):
-            return error_response("Name, email and password are required.", 400)
+        if not all(
+            isinstance(value, str)
+            for value in (name, email, password)
+        ):
+            return error_response(
+                "Name, email and password are required.", 400
+            )
 
         name = name.strip()
         email = email.strip().lower()
 
         if not name or not email or not password:
-            return error_response("Name, email and password are required.", 400)
+            return error_response(
+                "Name, email and password are required.", 400
+            )
 
         if len(password) < 6:
-            return error_response("Password must be at least 6 characters.", 400)
+            return error_response(
+                "Password must be at least 6 characters.", 400
+            )
 
         User = get_user_model()
+
         if len(name) > User._meta.get_field("first_name").max_length:
             return error_response("Name is too long.", 400)
 
@@ -134,7 +146,11 @@ class RegisterView(PublicAPIView):
 
         max_username_length = User._meta.get_field("username").max_length
         max_email_length = User._meta.get_field("email").max_length
-        if len(email) > max_username_length or len(email) > max_email_length:
+
+        if (
+            len(email) > max_username_length
+            or len(email) > max_email_length
+        ):
             return error_response("Enter a valid email address.", 400)
 
         try:
@@ -145,18 +161,26 @@ class RegisterView(PublicAPIView):
                     return error_response(
                         "An account with this email already exists.", 400
                     )
+
                 user = User.objects.create_user(
                     username=email,
                     email=email,
                     password=password,
                     first_name=name,
                 )
+
                 token, _ = Token.objects.get_or_create(user=user)
+
         except IntegrityError:
-            return error_response("An account with this email already exists.", 400)
+            return error_response(
+                "An account with this email already exists.", 400
+            )
 
         return Response(
-            {"token": token.key, "user": serialize_user(user)},
+            {
+                "token": token.key,
+                "user": serialize_user(user),
+            },
             status=status.HTTP_201_CREATED,
         )
 
@@ -166,31 +190,52 @@ class LoginView(PublicAPIView):
 
     def post(self, request):
         data = request.data
+
         if not isinstance(data, Mapping):
-            return error_response("Invalid request body. Send a JSON object.", 400)
+            return error_response(
+                "Invalid request body. Send a JSON object.", 400
+            )
 
         email = data.get("email")
         password = data.get("password")
 
         if not isinstance(email, str) or not isinstance(password, str):
-            return error_response("Email and password are required.", 400)
+            return error_response(
+                "Email and password are required.", 400
+            )
 
         email = email.strip().lower()
+
         if not email or not password:
-            return error_response("Email and password are required.", 400)
+            return error_response(
+                "Email and password are required.", 400
+            )
 
         User = get_user_model()
+
         user = (
-            User.objects.filter(Q(username=email) | Q(email__iexact=email))
+            User.objects.filter(
+                Q(username=email) | Q(email__iexact=email)
+            )
             .order_by("id")
             .first()
         )
 
-        if user is None or not user.is_active or not user.check_password(password):
+        if (
+            user is None
+            or not user.is_active
+            or not user.check_password(password)
+        ):
             return error_response(self.INVALID_CREDENTIALS, 401)
 
         token, _ = Token.objects.get_or_create(user=user)
-        return Response({"token": token.key, "user": serialize_user(user)})
+
+        return Response(
+            {
+                "token": token.key,
+                "user": serialize_user(user),
+            }
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -207,22 +252,30 @@ def _is_number(value):
 
 def _ml_filename(original_name):
     """Return a safe base filename that always ends in .webm."""
-    name = os.path.basename((original_name or "").replace("\\", "/")).strip()
+    name = os.path.basename(
+        (original_name or "").replace("\\", "/")
+    ).strip()
+
     if not name:
         return "recording.webm"
+
     root, extension = os.path.splitext(name)
+
     if extension.lower() != ".webm":
         root = root or "recording"
         name = root + ".webm"
+
     return name
 
 
 def _stored_recording_filename(original_name):
     """Generate a unique safe filename while preserving its extension."""
-    name = os.path.basename((original_name or "").replace("\\", "/")).strip()
+    name = os.path.basename(
+        (original_name or "").replace("\\", "/")
+    ).strip()
+
     _, extension = os.path.splitext(name)
 
-    # Preserve valid extensions. Unknown or unsafe extensions use .webm.
     if (
         not extension
         or len(extension) > 11
@@ -237,23 +290,41 @@ def _stored_recording_filename(original_name):
 def _ml_error_message(response):
     """Readable error for a non-2xx ML response."""
     detail = ""
+
     try:
         body = response.json()
+
         if isinstance(body, Mapping):
             raw_detail = body.get("detail")
+
             if isinstance(raw_detail, str):
                 detail = raw_detail.strip()
             elif isinstance(raw_detail, list):
-                detail = " ".join(str(item) for item in raw_detail).strip()
+                detail = " ".join(
+                    str(item) for item in raw_detail
+                ).strip()
+
     except Exception:
         detail = ""
 
     code = getattr(response, "status_code", None)
+
     if detail:
-        return f"The analysis service could not process this recording: {detail[:300]}"
+        return (
+            "The analysis service could not process this recording: "
+            f"{detail[:300]}"
+        )
+
     if isinstance(code, int) and code >= 500:
-        return "The analysis service ran into a problem. Please try again in a moment."
-    return f"The analysis service rejected the recording (status {code}). Please try again."
+        return (
+            "The analysis service ran into a problem. "
+            "Please try again in a moment."
+        )
+
+    return (
+        f"The analysis service rejected the recording "
+        f"(status {code}). Please try again."
+    )
 
 
 def _parse_ml_result(payload):
@@ -263,36 +334,46 @@ def _parse_ml_result(payload):
 
     audio = payload.get("audio")
     scores = payload.get("scores")
+
     if not isinstance(audio, Mapping) or not isinstance(scores, Mapping):
         return None
 
     overall = scores.get("overall")
     subscores = scores.get("subscores")
+
     if not _is_number(overall) or not isinstance(subscores, Mapping):
         return None
 
     clean_subscores = {}
+
     for key in ("pace", "clarity", "energy"):
         value = subscores.get(key)
+
         if not _is_number(value):
             return None
+
         clean_subscores[key] = float(value)
 
     duration = payload.get("duration")
+
     if duration is not None and not _is_number(duration):
         return None
+
     if _is_number(duration) and duration < 0:
         return None
 
     explanation = scores.get("explanation", [])
+
     if not isinstance(explanation, list):
         explanation = []
 
     tips = scores.get("tips", [])
+
     if not isinstance(tips, list):
         tips = []
 
     model_version = scores.get("model_version", "")
+
     if not isinstance(model_version, str):
         model_version = ""
 
@@ -313,13 +394,16 @@ def _mark_failed(session, message):
     session.duration = None
     session.overall_score = None
     session.audio = {}
+
     session.report = {
         "subscores": {},
         "explanation": [],
         "tips": [],
         "model_version": "",
     }
+
     session.error = message
+
     session.save(
         update_fields=[
             "status",
@@ -330,8 +414,10 @@ def _mark_failed(session, message):
             "error",
         ]
     )
+
     return Response(
-        serialize_session_detail(session), status=status.HTTP_201_CREATED
+        serialize_session_detail(session),
+        status=status.HTTP_201_CREATED,
     )
 
 
@@ -340,24 +426,35 @@ def _mark_failed(session, message):
 # ---------------------------------------------------------------------------
 
 class SessionListCreateView(ProtectedAPIView):
+
     def get(self, request):
-        sessions = Session.objects.filter(user=request.user).order_by(
-            "-created_at", "-id"
+        sessions = Session.objects.filter(
+            user=request.user
+        ).order_by("-created_at", "-id")
+
+        return Response(
+            [serialize_session_summary(item) for item in sessions]
         )
-        return Response([serialize_session_summary(item) for item in sessions])
 
     def post(self, request):
         video = request.FILES.get("video")
+
         if video is None:
             return error_response(
-                "No video file was uploaded. Send the recording in the 'video' field.",
+                "No video file was uploaded. "
+                "Send the recording in the 'video' field.",
                 400,
             )
+
         if video.size == 0:
-            return error_response("The uploaded video file is empty.", 400)
+            return error_response(
+                "The uploaded video file is empty.", 400
+            )
+
         if video.size > MAX_UPLOAD_BYTES:
             return error_response(
-                "The uploaded video is too large. The maximum size is 200 MB.",
+                "The uploaded video is too large. "
+                "The maximum size is 200 MB.",
                 400,
             )
 
@@ -373,14 +470,18 @@ class SessionListCreateView(ProtectedAPIView):
                 video.seek(0)
             except Exception:
                 pass
+
             content = video.read()
+
         except Exception:
             logger.exception(
                 "Could not read the uploaded video for session %s",
                 session.pk,
             )
+
             return _mark_failed(
-                session, "Could not read the uploaded video. Please try again."
+                session,
+                "Could not read the uploaded video. Please try again.",
             )
 
         # Save the original recording BEFORE calling the ML service.
@@ -389,16 +490,19 @@ class SessionListCreateView(ProtectedAPIView):
             recording_name = _stored_recording_filename(
                 getattr(video, "name", "")
             )
+
             session.recording.save(
                 recording_name,
                 ContentFile(content),
                 save=True,
             )
+
         except Exception:
             logger.exception(
                 "Could not save the uploaded recording for session %s",
                 session.pk,
             )
+
             return _mark_failed(
                 session,
                 "Could not save the uploaded recording. Please try again.",
@@ -407,69 +511,98 @@ class SessionListCreateView(ProtectedAPIView):
         # The ML service expects a .webm filename.
         # The original file extension is preserved in permanent storage.
         filename = _ml_filename(getattr(video, "name", ""))
-        content_type = getattr(video, "content_type", None) or "video/webm"
-        analyze_url = f"{settings.ML_SERVICE_URL.rstrip('/')}/analyze"
+
+        content_type = (
+            getattr(video, "content_type", None) or "video/webm"
+        )
+
+        analyze_url = (
+            f"{settings.ML_SERVICE_URL.rstrip('/')}/analyze"
+        )
 
         try:
             ml_response = requests.post(
                 analyze_url,
-                files={"file": (filename, content, content_type)},
+                files={
+                    "file": (filename, content, content_type)
+                },
                 timeout=ML_REQUEST_TIMEOUT,
             )
+
         except requests.exceptions.Timeout:
             return _mark_failed(
                 session,
-                "The analysis service took too long to respond. Please try again.",
+                "The analysis service took too long to respond. "
+                "Please try again.",
             )
+
         except requests.exceptions.ConnectionError:
             return _mark_failed(
                 session,
-                "Could not reach the analysis service. Please try again in a moment.",
+                "Could not reach the analysis service. "
+                "Please try again in a moment.",
             )
+
         except requests.exceptions.RequestException:
             return _mark_failed(
                 session,
-                "Could not send the recording to the analysis service. Please try again.",
+                "Could not send the recording to the analysis service. "
+                "Please try again.",
             )
+
         except Exception:
             logger.exception(
                 "Unexpected error calling the ML service for session %s",
                 session.pk,
             )
+
             return _mark_failed(
                 session,
-                "Something went wrong while contacting the ML service. Please try again.",
+                "Something went wrong while contacting the "
+                "analysis service. Please try again.",
             )
 
-        if not (200 <= getattr(ml_response, "status_code", 0) < 300):
-            return _mark_failed(session, _ml_error_message(ml_response))
+        if not (
+            200 <= getattr(ml_response, "status_code", 0) < 300
+        ):
+            return _mark_failed(
+                session,
+                _ml_error_message(ml_response),
+            )
 
         try:
             payload = ml_response.json()
+
         except Exception:
             return _mark_failed(
                 session,
-                "The analysis service returned an unreadable response. Please try again.",
+                "The analysis service returned an unreadable response. "
+                "Please try again.",
             )
 
         parsed = _parse_ml_result(payload)
+
         if parsed is None:
             return _mark_failed(
                 session,
-                "The analysis service returned an incomplete result. Please try again.",
+                "The analysis service returned an incomplete result. "
+                "Please try again.",
             )
 
         session.status = Session.Status.DONE
         session.duration = parsed["duration"]
         session.overall_score = parsed["overall"]
         session.audio = parsed["audio"]
+
         session.report = {
             "subscores": parsed["subscores"],
             "explanation": parsed["explanation"],
             "tips": parsed["tips"],
             "model_version": parsed["model_version"],
         }
+
         session.error = ""
+
         session.save(
             update_fields=[
                 "status",
@@ -480,20 +613,29 @@ class SessionListCreateView(ProtectedAPIView):
                 "error",
             ]
         )
+
         return Response(
-            serialize_session_detail(session), status=status.HTTP_201_CREATED
+            serialize_session_detail(session),
+            status=status.HTTP_201_CREATED,
         )
 
 
 class SessionDetailView(ProtectedAPIView):
+
     def get(self, request, pk):
         pk = int(pk)
-        # Guard ids that would overflow a PostgreSQL bigint primary key.
+
         if pk < 1 or pk > 9223372036854775807:
             return error_response("Session not found.", 404)
-        session = Session.objects.filter(pk=pk, user=request.user).first()
+
+        session = Session.objects.filter(
+            pk=pk,
+            user=request.user,
+        ).first()
+
         if session is None:
             return error_response("Session not found.", 404)
+
         return Response(serialize_session_detail(session))
 
 
@@ -504,13 +646,23 @@ class SessionDetailView(ProtectedAPIView):
 class SessionMediaView(ProtectedAPIView):
     """Stream the original recording to its authenticated owner."""
 
+    # Explicit MIME mappings for extensions that may be missing from
+    # the system MIME database in python:3.11-slim.
+    MEDIA_CONTENT_TYPES = {
+        ".m4a": "audio/mp4",
+        ".ogg": "audio/ogg",
+        ".aac": "audio/aac",
+        ".flac": "audio/flac",
+        ".mkv": "video/x-matroska",
+    }
+
     def get(self, request, pk):
         pk = int(pk)
 
         if pk < 1 or pk > 9223372036854775807:
             return error_response("Recording not found.", 404)
 
-        # Filtering by user prevents access to another user's recording.
+        # Only the recording owner can access the file.
         session = Session.objects.filter(
             pk=pk,
             user=request.user,
@@ -521,11 +673,22 @@ class SessionMediaView(ProtectedAPIView):
 
         try:
             recording_file = session.recording.open("rb")
+
         except (FileNotFoundError, OSError, ValueError):
             return error_response("Recording not found.", 404)
 
-        content_type, _ = mimetypes.guess_type(session.recording.name)
-        filename = os.path.basename(session.recording.name) or "recording"
+        filename = (
+            os.path.basename(session.recording.name) or "recording"
+        )
+
+        extension = os.path.splitext(filename)[1].lower()
+
+        # First use our explicit extension map.
+        content_type = self.MEDIA_CONTENT_TYPES.get(extension)
+
+        # Fall back to Python's MIME detection for other extensions.
+        if content_type is None:
+            content_type, _ = mimetypes.guess_type(filename)
 
         response = FileResponse(
             recording_file,
@@ -545,13 +708,17 @@ class SessionMediaView(ProtectedAPIView):
 # ---------------------------------------------------------------------------
 
 class DashboardStatsView(ProtectedAPIView):
+
     def get(self, request):
         user_sessions = Session.objects.filter(user=request.user)
         total_sessions = user_sessions.count()
 
         done_sessions = list(
-            user_sessions.filter(status=Session.Status.DONE).only(
-                "overall_score", "report"
+            user_sessions.filter(
+                status=Session.Status.DONE
+            ).only(
+                "overall_score",
+                "report",
             )
         )
 
@@ -560,25 +727,49 @@ class DashboardStatsView(ProtectedAPIView):
             for item in done_sessions
             if _is_number(item.overall_score)
         ]
-        average_score = round(sum(scores) / len(scores), 1) if scores else None
+
+        average_score = (
+            round(sum(scores) / len(scores), 1)
+            if scores
+            else None
+        )
+
         best_score = max(scores) if scores else None
 
-        totals = {"pace": [], "clarity": [], "energy": []}
+        totals = {
+            "pace": [],
+            "clarity": [],
+            "energy": [],
+        }
+
         for item in done_sessions:
-            report = item.report if isinstance(item.report, dict) else {}
+            report = (
+                item.report
+                if isinstance(item.report, dict)
+                else {}
+            )
+
             subscores = report.get("subscores")
+
             if not isinstance(subscores, dict):
                 continue
+
             for key in totals:
                 value = subscores.get(key)
+
                 if _is_number(value):
                     totals[key].append(float(value))
 
         subscore_averages = {}
+
         for key in ("pace", "clarity", "energy"):
             values = totals[key]
+
             if values:
-                subscore_averages[key] = round(sum(values) / len(values), 1)
+                subscore_averages[key] = round(
+                    sum(values) / len(values),
+                    1,
+                )
 
         return Response(
             {

@@ -36,7 +36,11 @@ def sample_ml_payload(overall=78.4, model_version="model-a-v1"):
         },
         "scores": {
             "overall": overall,
-            "subscores": {"pace": 86.0, "clarity": 74.2, "energy": 81.0},
+            "subscores": {
+                "pace": 86.0,
+                "clarity": 74.2,
+                "energy": 81.0,
+            },
             "explanation": [
                 {
                     "factor": "Pace",
@@ -46,7 +50,9 @@ def sample_ml_payload(overall=78.4, model_version="model-a-v1"):
                     "text": "Comfortable pace for a talk.",
                 }
             ],
-            "tips": ["Replace filler words with a short pause."],
+            "tips": [
+                "Replace filler words with a short pause."
+            ],
             "model_version": model_version,
         },
     }
@@ -65,6 +71,7 @@ class FakeMLResponse:
 
 
 class BaseApiTestCase(TestCase):
+
     def setUp(self):
         self.client = APIClient()
 
@@ -75,19 +82,25 @@ class BaseApiTestCase(TestCase):
             password=password,
             first_name=name,
         )
+
         token, _ = Token.objects.get_or_create(user=user)
+
         return user, token
 
     def auth(self, token):
-        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Token {token.key}"
+        )
 
     def logout(self):
         self.client.credentials()
 
 
 class HealthTests(BaseApiTestCase):
+
     def test_health_is_public(self):
         response = self.client.get("/api/health")
+
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok"})
         self.assertEqual(
@@ -97,19 +110,26 @@ class HealthTests(BaseApiTestCase):
 
     def test_health_accepts_trailing_slash(self):
         response = self.client.get("/api/health/")
+
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok"})
 
     def test_wrong_method_is_json_detail(self):
         response = self.client.post("/api/health")
+
         self.assertEqual(response.status_code, 405)
         self.assertIsInstance(response.json().get("detail"), str)
 
     def test_unknown_api_path_is_json_404(self):
         for path in ("/api/does-not-exist", "/api/", "/api"):
             response = self.client.get(path)
+
             self.assertEqual(response.status_code, 404, path)
-            self.assertIsInstance(response.json().get("detail"), str, path)
+            self.assertIsInstance(
+                response.json().get("detail"),
+                str,
+                path,
+            )
 
     @override_settings(CORS_ALLOW_ALL_ORIGINS=True)
     def test_cors_header_present_for_frontend_origin(self):
@@ -117,11 +137,13 @@ class HealthTests(BaseApiTestCase):
             "/api/health",
             HTTP_ORIGIN="http://localhost:3000",
         )
+
         self.assertEqual(response.status_code, 200)
         self.assertIn("Access-Control-Allow-Origin", response)
 
 
 class AuthTests(BaseApiTestCase):
+
     def test_register_success(self):
         response = self.client.post(
             "/api/auth/register",
@@ -132,21 +154,34 @@ class AuthTests(BaseApiTestCase):
             },
             format="json",
         )
+
         self.assertEqual(response.status_code, 201)
+
         body = response.json()
+
         self.assertEqual(set(body.keys()), {"token", "user"})
         self.assertTrue(body["token"])
-        self.assertEqual(set(body["user"].keys()), {"id", "name", "email"})
+        self.assertEqual(
+            set(body["user"].keys()),
+            {"id", "name", "email"},
+        )
         self.assertEqual(body["user"]["name"], "Ayesha Rahman")
-        self.assertEqual(body["user"]["email"], "ayesha@example.com")
+        self.assertEqual(
+            body["user"]["email"],
+            "ayesha@example.com",
+        )
 
         user = User.objects.get(pk=body["user"]["id"])
+
         self.assertEqual(user.username, "ayesha@example.com")
         self.assertEqual(user.email, "ayesha@example.com")
         self.assertEqual(user.first_name, "Ayesha Rahman")
         self.assertTrue(user.check_password("secret123"))
         self.assertNotEqual(user.password, "secret123")
-        self.assertEqual(Token.objects.get(user=user).key, body["token"])
+        self.assertEqual(
+            Token.objects.get(user=user).key,
+            body["token"],
+        )
 
     def test_register_duplicate_email_is_rejected_case_insensitively(self):
         first = self.client.post(
@@ -158,6 +193,7 @@ class AuthTests(BaseApiTestCase):
             },
             format="json",
         )
+
         self.assertEqual(first.status_code, 201)
 
         second = self.client.post(
@@ -169,6 +205,7 @@ class AuthTests(BaseApiTestCase):
             },
             format="json",
         )
+
         self.assertEqual(second.status_code, 400)
         self.assertEqual(
             second.json()["detail"],
@@ -202,17 +239,22 @@ class AuthTests(BaseApiTestCase):
                 "password": "secret123",
             },
         ]
+
         for payload in cases:
             response = self.client.post(
                 "/api/auth/register",
                 payload,
                 format="json",
             )
+
             self.assertEqual(response.status_code, 400, payload)
+
             body = response.json()
+
             self.assertEqual(set(body.keys()), {"detail"}, payload)
             self.assertIsInstance(body["detail"], str)
             self.assertTrue(body["detail"].strip())
+
         self.assertEqual(User.objects.count(), 0)
 
     def test_register_rejects_non_object_json_and_malformed_json(self):
@@ -221,6 +263,7 @@ class AuthTests(BaseApiTestCase):
             ["a", "b"],
             format="json",
         )
+
         self.assertEqual(response.status_code, 400)
         self.assertIsInstance(response.json()["detail"], str)
 
@@ -229,6 +272,7 @@ class AuthTests(BaseApiTestCase):
             data="{not valid json",
             content_type="application/json",
         )
+
         self.assertEqual(response.status_code, 400)
         self.assertIsInstance(response.json()["detail"], str)
 
@@ -251,8 +295,11 @@ class AuthTests(BaseApiTestCase):
             },
             format="json",
         )
+
         self.assertEqual(response.status_code, 200)
+
         body = response.json()
+
         self.assertEqual(set(body.keys()), {"token", "user"})
         self.assertEqual(body["token"], registered["token"])
         self.assertEqual(body["user"], registered["user"])
@@ -268,6 +315,7 @@ class AuthTests(BaseApiTestCase):
             },
             format="json",
         )
+
         self.assertEqual(wrong_password.status_code, 401)
         self.assertEqual(
             wrong_password.json(),
@@ -282,6 +330,7 @@ class AuthTests(BaseApiTestCase):
             },
             format="json",
         )
+
         self.assertEqual(unknown.status_code, 401)
         self.assertEqual(
             unknown.json(),
@@ -294,11 +343,13 @@ class AuthTests(BaseApiTestCase):
             {"email": "a@example.com"},
             format="json",
         )
+
         self.assertEqual(response.status_code, 400)
         self.assertIsInstance(response.json()["detail"], str)
 
 
 class ProtectionTests(BaseApiTestCase):
+
     def test_protected_endpoints_require_token(self):
         requests_to_try = [
             ("get", "/api/sessions"),
@@ -306,14 +357,18 @@ class ProtectionTests(BaseApiTestCase):
             ("get", "/api/sessions/1"),
             ("get", "/api/dashboard/stats"),
         ]
+
         for method, path in requests_to_try:
             response = getattr(self.client, method)(path)
+
             self.assertEqual(
                 response.status_code,
                 401,
                 f"{method} {path}",
             )
+
             body = response.json()
+
             self.assertEqual(set(body.keys()), {"detail"})
             self.assertIsInstance(body["detail"], str)
 
@@ -321,22 +376,28 @@ class ProtectionTests(BaseApiTestCase):
         self.client.credentials(
             HTTP_AUTHORIZATION="Token not-a-real-token"
         )
+
         response = self.client.get("/api/sessions")
+
         self.assertEqual(response.status_code, 401)
         self.assertEqual(set(response.json().keys()), {"detail"})
 
     def test_non_token_auth_scheme_rejected(self):
         user, token = self.make_user("plain@example.com")
+
         self.client.credentials(
             HTTP_AUTHORIZATION=f"Bearer {token.key}"
         )
+
         response = self.client.get("/api/dashboard/stats")
+
         self.assertEqual(response.status_code, 401)
         self.assertIsInstance(response.json()["detail"], str)
 
 
 @override_settings(ML_SERVICE_URL="http://ml.test")
 class SessionApiTests(BaseApiTestCase):
+
     def setUp(self):
         super().setUp()
 
@@ -354,10 +415,12 @@ class SessionApiTests(BaseApiTestCase):
             "speaker@example.com",
             name="Speaker One",
         )
+
         self.other_user, self.other_token = self.make_user(
             "other@example.com",
             name="Other User",
         )
+
         self.auth(self.token)
 
     def upload(
@@ -374,6 +437,7 @@ class SessionApiTests(BaseApiTestCase):
             content,
             content_type=content_type,
         )
+
         return self.client.post(
             "/api/sessions",
             {field: uploaded},
@@ -387,6 +451,7 @@ class SessionApiTests(BaseApiTestCase):
                 {},
                 format="multipart",
             )
+
         self.assertEqual(response.status_code, 400)
         self.assertEqual(set(response.json().keys()), {"detail"})
         self.assertEqual(Session.objects.count(), 0)
@@ -395,6 +460,7 @@ class SessionApiTests(BaseApiTestCase):
     def test_upload_wrong_field_name_is_400(self):
         with patch("api.views.requests.post") as mock_post:
             response = self.upload(field="file")
+
         self.assertEqual(response.status_code, 400)
         self.assertIsInstance(response.json()["detail"], str)
         self.assertEqual(Session.objects.count(), 0)
@@ -406,6 +472,7 @@ class SessionApiTests(BaseApiTestCase):
                 name="empty.webm",
                 content=b"",
             )
+
         self.assertEqual(response.status_code, 400)
         self.assertIsInstance(response.json()["detail"], str)
         self.assertEqual(Session.objects.count(), 0)
@@ -416,6 +483,7 @@ class SessionApiTests(BaseApiTestCase):
             "api.views.requests.post"
         ) as mock_post:
             response = self.upload(content=b"123456")
+
         self.assertEqual(response.status_code, 400)
         self.assertIsInstance(response.json()["detail"], str)
         self.assertEqual(Session.objects.count(), 0)
@@ -423,8 +491,10 @@ class SessionApiTests(BaseApiTestCase):
 
     def test_upload_requires_authentication(self):
         self.logout()
+
         with patch("api.views.requests.post") as mock_post:
             response = self.upload()
+
         self.assertEqual(response.status_code, 401)
         self.assertEqual(Session.objects.count(), 0)
         mock_post.assert_not_called()
@@ -440,6 +510,7 @@ class SessionApiTests(BaseApiTestCase):
             response = self.upload()
 
         self.assertEqual(response.status_code, 201)
+
         body = response.json()
 
         self.assertEqual(
@@ -465,10 +536,16 @@ class SessionApiTests(BaseApiTestCase):
         self.assertTrue(body["created_at"].endswith("Z"))
         self.assertEqual(body["duration"], 58.4)
         self.assertEqual(body["overall_score"], 78.4)
+
         self.assertEqual(
             body["subscores"],
-            {"pace": 86.0, "clarity": 74.2, "energy": 81.0},
+            {
+                "pace": 86.0,
+                "clarity": 74.2,
+                "energy": 81.0,
+            },
         )
+
         self.assertEqual(
             body["explanation"],
             payload["scores"]["explanation"],
@@ -477,12 +554,14 @@ class SessionApiTests(BaseApiTestCase):
         self.assertEqual(body["model_version"], "model-a-v1")
         self.assertEqual(body["audio"], payload["audio"])
         self.assertEqual(body["error"], "")
+
         self.assertEqual(
             body["media_url"],
             f"/api/sessions/{body['id']}/media",
         )
 
         session = Session.objects.get(pk=body["id"])
+
         self.assertTrue(session.recording)
         self.assertTrue(
             session.recording.storage.exists(session.recording.name)
@@ -492,6 +571,7 @@ class SessionApiTests(BaseApiTestCase):
         self.assertEqual(session.duration, 58.4)
         self.assertEqual(session.overall_score, 78.4)
         self.assertEqual(session.audio, payload["audio"])
+
         self.assertEqual(
             session.report,
             {
@@ -505,17 +585,21 @@ class SessionApiTests(BaseApiTestCase):
                 "model_version": "model-a-v1",
             },
         )
+
         self.assertEqual(session.error, "")
 
         # Verify the request sent to the ML service.
         mock_post.assert_called_once()
+
         args, kwargs = mock_post.call_args
+
         self.assertEqual(args[0], "http://ml.test/analyze")
         self.assertEqual(kwargs["timeout"], 300)
         self.assertIn("file", kwargs["files"])
         self.assertNotIn("video", kwargs["files"])
 
         filename, content, content_type = kwargs["files"]["file"]
+
         self.assertTrue(filename.endswith(".webm"))
         self.assertEqual(content, b"fake webm bytes")
         self.assertEqual(content_type, "video/webm")
@@ -538,6 +622,7 @@ class SessionApiTests(BaseApiTestCase):
         filename, content, content_type = (
             mock_post.call_args.kwargs["files"]["file"]
         )
+
         self.assertEqual(filename, "talk-123.webm")
         self.assertEqual(content, b"mp4 bytes")
         self.assertEqual(content_type, "video/mp4")
@@ -555,7 +640,9 @@ class SessionApiTests(BaseApiTestCase):
             response = self.upload()
 
         self.assertEqual(response.status_code, 201)
+
         body = response.json()
+
         self.assertEqual(body["status"], "failed")
         self.assertIsNone(body["duration"])
         self.assertIsNone(body["overall_score"])
@@ -586,16 +673,20 @@ class SessionApiTests(BaseApiTestCase):
         )
 
         self.assertEqual(Session.objects.count(), 1)
+
         session = Session.objects.get(pk=body["id"])
+
         self.assertEqual(session.user, self.user)
         self.assertEqual(session.status, "failed")
         self.assertIsNone(session.duration)
         self.assertIsNone(session.overall_score)
         self.assertEqual(session.error, body["error"])
         self.assertTrue(session.recording)
+
         self.assertTrue(
             session.recording.storage.exists(session.recording.name)
         )
+
         self.assertTrue(body["media_url"])
 
     def test_upload_ml_timeout_returns_failed_session(self):
@@ -606,7 +697,9 @@ class SessionApiTests(BaseApiTestCase):
             response = self.upload()
 
         self.assertEqual(response.status_code, 201)
+
         body = response.json()
+
         self.assertEqual(body["status"], "failed")
         self.assertTrue(body["error"])
         self.assertEqual(Session.objects.count(), 1)
@@ -616,11 +709,17 @@ class SessionApiTests(BaseApiTestCase):
             422,
             {"detail": "Could not decode the recording."},
         )
-        with patch("api.views.requests.post", return_value=fake):
+
+        with patch(
+            "api.views.requests.post",
+            return_value=fake,
+        ):
             response = self.upload()
 
         self.assertEqual(response.status_code, 201)
+
         body = response.json()
+
         self.assertEqual(body["status"], "failed")
         self.assertIn(
             "Could not decode the recording.",
@@ -629,11 +728,17 @@ class SessionApiTests(BaseApiTestCase):
         self.assertEqual(Session.objects.count(), 1)
 
         fake = FakeMLResponse(500, json_error=True)
-        with patch("api.views.requests.post", return_value=fake):
+
+        with patch(
+            "api.views.requests.post",
+            return_value=fake,
+        ):
             response = self.upload()
 
         self.assertEqual(response.status_code, 201)
+
         body = response.json()
+
         self.assertEqual(body["status"], "failed")
         self.assertTrue(body["error"])
         self.assertEqual(Session.objects.count(), 2)
@@ -641,11 +746,16 @@ class SessionApiTests(BaseApiTestCase):
     def test_upload_ml_unreadable_json_returns_failed_session(self):
         fake = FakeMLResponse(200, json_error=True)
 
-        with patch("api.views.requests.post", return_value=fake):
+        with patch(
+            "api.views.requests.post",
+            return_value=fake,
+        ):
             response = self.upload()
 
         self.assertEqual(response.status_code, 201)
+
         body = response.json()
+
         self.assertEqual(body["status"], "failed")
         self.assertIsNone(body["overall_score"])
         self.assertTrue(body["error"])
@@ -673,11 +783,16 @@ class SessionApiTests(BaseApiTestCase):
         ):
             fake = FakeMLResponse(200, bad_payload)
 
-            with patch("api.views.requests.post", return_value=fake):
+            with patch(
+                "api.views.requests.post",
+                return_value=fake,
+            ):
                 response = self.upload()
 
             self.assertEqual(response.status_code, 201, bad_payload)
+
             body = response.json()
+
             self.assertEqual(body["status"], "failed", bad_payload)
             self.assertTrue(body["error"], bad_payload)
             self.assertEqual(body["subscores"], {})
@@ -686,13 +801,16 @@ class SessionApiTests(BaseApiTestCase):
         self.assertEqual(Session.objects.count(), 3)
 
     # ------------------------------------------------------------------
-    # New recording storage and playback tests
+    # Recording storage and playback tests
     # ------------------------------------------------------------------
 
     def test_owner_can_retrieve_saved_recording(self):
         fake = FakeMLResponse(200, sample_ml_payload())
 
-        with patch("api.views.requests.post", return_value=fake):
+        with patch(
+            "api.views.requests.post",
+            return_value=fake,
+        ):
             created = self.upload(
                 name="speech.webm",
                 content=b"original recording bytes",
@@ -704,6 +822,7 @@ class SessionApiTests(BaseApiTestCase):
         )
 
         session = Session.objects.get(pk=created["id"])
+
         self.assertTrue(
             session.recording.storage.exists(session.recording.name)
         )
@@ -712,9 +831,11 @@ class SessionApiTests(BaseApiTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "video/webm")
+
         self.assertTrue(
             response["Content-Disposition"].startswith("inline")
         )
+
         self.assertEqual(
             b"".join(response.streaming_content),
             b"original recording bytes",
@@ -737,7 +858,10 @@ class SessionApiTests(BaseApiTestCase):
     def test_other_user_cannot_access_recording(self):
         fake = FakeMLResponse(200, sample_ml_payload())
 
-        with patch("api.views.requests.post", return_value=fake):
+        with patch(
+            "api.views.requests.post",
+            return_value=fake,
+        ):
             created = self.upload().json()
 
         self.auth(self.other_token)
@@ -747,6 +871,7 @@ class SessionApiTests(BaseApiTestCase):
         )
 
         self.assertEqual(response.status_code, 404)
+
         self.assertEqual(
             set(response.json().keys()),
             {"detail"},
@@ -762,20 +887,26 @@ class SessionApiTests(BaseApiTestCase):
         response = self.client.get(
             f"/api/sessions/{session.pk}/media"
         )
+
         self.assertEqual(response.status_code, 404)
 
         # A database reference exists, but its physical file is missing.
         fake = FakeMLResponse(200, sample_ml_payload())
 
-        with patch("api.views.requests.post", return_value=fake):
+        with patch(
+            "api.views.requests.post",
+            return_value=fake,
+        ):
             created = self.upload().json()
 
         session = Session.objects.get(pk=created["id"])
+
         session.recording.storage.delete(session.recording.name)
 
         response = self.client.get(
             f"/api/sessions/{session.pk}/media"
         )
+
         self.assertEqual(response.status_code, 404)
 
     def test_failed_analysis_keeps_recording_available(self):
@@ -794,11 +925,14 @@ class SessionApiTests(BaseApiTestCase):
         self.assertEqual(response.status_code, 201)
 
         body = response.json()
+
         self.assertEqual(body["status"], "failed")
         self.assertTrue(body["media_url"])
 
         session = Session.objects.get(pk=body["id"])
+
         self.assertTrue(session.recording)
+
         self.assertTrue(
             session.recording.storage.exists(session.recording.name)
         )
@@ -806,6 +940,7 @@ class SessionApiTests(BaseApiTestCase):
         media_response = self.client.get(body["media_url"])
 
         self.assertEqual(media_response.status_code, 200)
+
         self.assertEqual(
             b"".join(media_response.streaming_content),
             b"recording must remain available",
@@ -828,7 +963,10 @@ class SessionApiTests(BaseApiTestCase):
     def test_unknown_recording_extension_defaults_to_webm(self):
         fake = FakeMLResponse(200, sample_ml_payload())
 
-        with patch("api.views.requests.post", return_value=fake):
+        with patch(
+            "api.views.requests.post",
+            return_value=fake,
+        ):
             response = self.upload(
                 name="speech.unknown!",
                 content=b"test recording",
@@ -837,29 +975,75 @@ class SessionApiTests(BaseApiTestCase):
         self.assertEqual(response.status_code, 201)
 
         session = Session.objects.get(pk=response.json()["id"])
+
         self.assertTrue(session.recording.name.endswith(".webm"))
+
         self.assertTrue(
             session.recording.storage.exists(session.recording.name)
         )
 
     # ------------------------------------------------------------------
-    # Existing session history and detail tests
+    # NEW: MIME content type tests
+    # ------------------------------------------------------------------
+
+    def test_recording_media_content_types_for_additional_extensions(self):
+        test_cases = [
+            ("speech.m4a", "audio/mp4"),
+            ("speech.ogg", "audio/ogg"),
+            ("speech.aac", "audio/aac"),
+            ("speech.flac", "audio/flac"),
+            ("speech.mkv", "video/x-matroska"),
+        ]
+
+        for filename, expected_type in test_cases:
+            with self.subTest(filename=filename):
+                fake = FakeMLResponse(200, sample_ml_payload())
+
+                with patch(
+                    "api.views.requests.post",
+                    return_value=fake,
+                ):
+                    upload_response = self.upload(
+                        name=filename,
+                        content=b"test recording content",
+                    )
+
+                self.assertEqual(upload_response.status_code, 201)
+
+                created = upload_response.json()
+
+                response = self.client.get(created["media_url"])
+
+                self.assertEqual(response.status_code, 200)
+
+                self.assertEqual(
+                    response["Content-Type"],
+                    expected_type,
+                )
+
+                response.close()
+
+    # ------------------------------------------------------------------
+    # Session history and detail tests
     # ------------------------------------------------------------------
 
     def test_list_sessions_only_own_newest_first_and_exact_shape(self):
         base = timezone.now()
+
         first = Session.objects.create(
             user=self.user,
             status="done",
             overall_score=70.0,
             duration=30.0,
         )
+
         second = Session.objects.create(
             user=self.user,
             status="failed",
             overall_score=None,
             error="Failed.",
         )
+
         third = Session.objects.create(
             user=self.user,
             status="done",
@@ -870,9 +1054,11 @@ class SessionApiTests(BaseApiTestCase):
         Session.objects.filter(pk=first.pk).update(
             created_at=base - timedelta(minutes=3)
         )
+
         Session.objects.filter(pk=second.pk).update(
             created_at=base - timedelta(minutes=2)
         )
+
         Session.objects.filter(pk=third.pk).update(
             created_at=base - timedelta(minutes=1)
         )
@@ -885,13 +1071,18 @@ class SessionApiTests(BaseApiTestCase):
         )
 
         response = self.client.get("/api/sessions")
+
         self.assertEqual(response.status_code, 200)
+
         body = response.json()
+
         self.assertIsInstance(body, list)
+
         self.assertEqual(
             [item["id"] for item in body],
             [third.pk, second.pk, first.pk],
         )
+
         self.assertNotIn(
             other_session.pk,
             [item["id"] for item in body],
@@ -900,8 +1091,14 @@ class SessionApiTests(BaseApiTestCase):
         for item in body:
             self.assertEqual(
                 set(item.keys()),
-                {"id", "status", "overall_score", "created_at"},
+                {
+                    "id",
+                    "status",
+                    "overall_score",
+                    "created_at",
+                },
             )
+
             self.assertTrue(item["created_at"].endswith("Z"))
 
         self.assertEqual(body[0]["status"], "done")
@@ -913,18 +1110,23 @@ class SessionApiTests(BaseApiTestCase):
         payload = sample_ml_payload(overall=81.2)
         fake = FakeMLResponse(200, payload)
 
-        with patch("api.views.requests.post", return_value=fake):
+        with patch(
+            "api.views.requests.post",
+            return_value=fake,
+        ):
             created = self.upload().json()
 
         response = self.client.get(
             f"/api/sessions/{created['id']}"
         )
+
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), created)
 
         response = self.client.get(
             f"/api/sessions/{created['id']}/"
         )
+
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), created)
 
@@ -934,34 +1136,41 @@ class SessionApiTests(BaseApiTestCase):
             status="failed",
             error="Analysis failed.",
         )
+
         self.auth(self.other_token)
 
         response = self.client.get(
             f"/api/sessions/{session.pk}"
         )
+
         self.assertEqual(response.status_code, 404)
         self.assertEqual(set(response.json().keys()), {"detail"})
         self.assertNotIn("status", response.json())
 
         response = self.client.get("/api/sessions/999999")
+
         self.assertEqual(response.status_code, 404)
         self.assertEqual(set(response.json().keys()), {"detail"})
 
         response = self.client.get("/api/sessions/not-a-number")
+
         self.assertEqual(response.status_code, 404)
         self.assertEqual(set(response.json().keys()), {"detail"})
 
         response = self.client.get(
             "/api/sessions/999999999999999999999999999999"
         )
+
         self.assertEqual(response.status_code, 404)
         self.assertEqual(set(response.json().keys()), {"detail"})
 
         # Owner can still read it.
         self.auth(self.token)
+
         response = self.client.get(
             f"/api/sessions/{session.pk}"
         )
+
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "failed")
 
@@ -975,10 +1184,16 @@ class SessionApiTests(BaseApiTestCase):
         response = self.client.get(
             f"/api/sessions/{session.pk}"
         )
+
         self.assertEqual(response.status_code, 200)
+
         body = response.json()
+
         self.assertEqual(body["status"], "failed")
-        self.assertEqual(body["error"], "ML service unavailable.")
+        self.assertEqual(
+            body["error"],
+            "ML service unavailable.",
+        )
         self.assertIsNone(body["duration"])
         self.assertIsNone(body["overall_score"])
         self.assertEqual(body["subscores"], {})
@@ -990,12 +1205,18 @@ class SessionApiTests(BaseApiTestCase):
 
 
 class DashboardStatsTests(BaseApiTestCase):
+
     def setUp(self):
         super().setUp()
-        self.user, self.token = self.make_user("stats@example.com")
+
+        self.user, self.token = self.make_user(
+            "stats@example.com"
+        )
+
         self.other_user, self.other_token = self.make_user(
             "stats-other@example.com"
         )
+
         self.auth(self.token)
 
     def make_done(
@@ -1028,7 +1249,9 @@ class DashboardStatsTests(BaseApiTestCase):
 
     def test_dashboard_stats_empty(self):
         response = self.client.get("/api/dashboard/stats")
+
         self.assertEqual(response.status_code, 200)
+
         self.assertEqual(
             response.json(),
             {
@@ -1045,8 +1268,11 @@ class DashboardStatsTests(BaseApiTestCase):
             status="failed",
             error="Failed.",
         )
+
         response = self.client.get("/api/dashboard/stats")
+
         self.assertEqual(response.status_code, 200)
+
         self.assertEqual(
             response.json(),
             {
@@ -1058,9 +1284,30 @@ class DashboardStatsTests(BaseApiTestCase):
         )
 
     def test_dashboard_stats_with_data_and_other_user_isolation(self):
-        self.make_done(self.user, 78.4, 80.0, 70.0, 90.0)
-        self.make_done(self.user, 75.0, 85.0, 70.0, 80.0)
-        self.make_done(self.user, 72.2, 90.0, 70.0, 80.0)
+        self.make_done(
+            self.user,
+            78.4,
+            80.0,
+            70.0,
+            90.0,
+        )
+
+        self.make_done(
+            self.user,
+            75.0,
+            85.0,
+            70.0,
+            80.0,
+        )
+
+        self.make_done(
+            self.user,
+            72.2,
+            90.0,
+            70.0,
+            80.0,
+        )
+
         Session.objects.create(
             user=self.user,
             status="failed",
@@ -1076,32 +1323,52 @@ class DashboardStatsTests(BaseApiTestCase):
         )
 
         response = self.client.get("/api/dashboard/stats")
+
         self.assertEqual(response.status_code, 200)
+
         body = response.json()
+
         self.assertEqual(body["total_sessions"], 4)
         self.assertEqual(body["average_score"], 75.2)
         self.assertEqual(body["best_score"], 78.4)
+
         self.assertEqual(
             body["subscore_averages"],
-            {"pace": 85.0, "clarity": 70.0, "energy": 83.3},
+            {
+                "pace": 85.0,
+                "clarity": 70.0,
+                "energy": 83.3,
+            },
         )
 
         # The other user only sees their own session.
         self.auth(self.other_token)
-        other_body = self.client.get("/api/dashboard/stats").json()
+
+        other_body = self.client.get(
+            "/api/dashboard/stats"
+        ).json()
+
         self.assertEqual(other_body["total_sessions"], 1)
         self.assertEqual(other_body["average_score"], 100.0)
         self.assertEqual(other_body["best_score"], 100.0)
+
         self.assertEqual(
             other_body["subscore_averages"],
-            {"pace": 100.0, "clarity": 100.0, "energy": 100.0},
+            {
+                "pace": 100.0,
+                "clarity": 100.0,
+                "energy": 100.0,
+            },
         )
 
 
 class AdminAndErrorTests(BaseApiTestCase):
+
     def test_session_is_registered_in_admin_with_useful_columns(self):
         self.assertIn(Session, admin.site._registry)
+
         model_admin = admin.site._registry[Session]
+
         for column in (
             "id",
             "user",
@@ -1113,11 +1380,14 @@ class AdminAndErrorTests(BaseApiTestCase):
 
     def test_unreadable_json_error_is_not_a_traceback(self):
         user, token = self.make_user("err@example.com")
+
         self.auth(token)
+
         response = self.client.post(
             "/api/sessions",
             data="not json",
             content_type="application/json",
         )
+
         self.assertEqual(response.status_code, 400)
         self.assertEqual(set(response.json().keys()), {"detail"})
