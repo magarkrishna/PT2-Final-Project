@@ -24,14 +24,20 @@ Addresses and environment:
 - Backend reads `ML_SERVICE_URL`: `http://ml-service:5000` in Docker; default
   `http://localhost:5000` when unset for local tests.
 - Backend also accepts `DJANGO_SECRET_KEY` and `DJANGO_DEBUG` (defaults are fine).
+- Backend reads `MEDIA_ROOT` for stored recordings: `/app/media` in Docker (mounted from the
+  named volume `media_data`); local default `backend/media/`.
 - Backend startup: `python manage.py migrate --noinput` then
   `gunicorn speakerscore.wsgi:application --bind 0.0.0.0:8000`.
 - ML startup: `uvicorn app.main:app --host 0.0.0.0 --port 5000`.
 - Frontend API base: `window.API_BASE || ""`; requests go to
   `${window.API_BASE || ""}/api/...`. In Docker it is empty because nginx proxies `/api/`
   on the same origin. For local testing set it to `http://localhost:8000`.
-- No uploaded video or media file needs to be stored or served. Only `postgres_data` is a
-  volume.
+- Uploaded recordings are stored by the backend under `MEDIA_ROOT` (Docker: `/app/media`,
+  named volume `media_data` mounted on `backend`). They are never served directly by nginx
+  and there is no `/media/` route; a recording is only read back through the protected
+  endpoint `GET /api/sessions/<id>/media`.
+- Volumes: `postgres_data` (PostgreSQL data) and `media_data` (stored recordings).
+  `docker compose down` keeps both; `docker compose down -v` deletes both.
 
 Health endpoints (public, no login): backend `GET /api/health` → `{"status":"ok"}`;
 ML `GET /health` → `{"status":"ok"}`.
@@ -78,18 +84,26 @@ Base path: `/api`. Protected endpoints need `Authorization: Token <token>`.
 | POST | `/api/sessions` | yes | Session detail (201) |
 | GET | `/api/sessions` | yes | list of `{id, status, overall_score, created_at}` |
 | GET | `/api/sessions/<id>` | yes | Session detail |
+| GET | `/api/sessions/<id>/media` | yes | stored recording bytes (binary, not JSON) |
 | GET | `/api/dashboard/stats` | yes | totals and averages |
 
 ### `POST /api/sessions` — protected
 
 - Request: `multipart/form-data` with the recording in field **`video`**. Maximum 200 MB.
+  The field accepts a camera recording (`video/webm`, `video/mp4`) or any browser-uploaded
+  audio/video file (`mp3`, `wav`, `m4a`, `mp4`, `mov`, `webm` audio or video). Recordings
+  longer than 60 s are accepted too; analysis just takes longer.
 - Missing or empty file → `400`.
-- Backend creates a `Session` for the logged-in user, sends the file to
+- **Recording storage (new):** the uploaded bytes are saved first to `MEDIA_ROOT` (Docker:
+  `/app/media`, volume `media_data`) with a safe unique filename that keeps the original
+  extension (sanitised; unknown suffix → `.webm`). The file is stored **before** the ML call
+  and is **kept on `done` and `failed` sessions alike** — it is never deleted when analysis
+  fails. Only the session owner can read it back, through `GET /api/sessions/<id>/media`.
+- Backend creates a `Session` for the logged-in user, sends the saved bytes to
   `{ML_SERVICE_URL}/analyze` as `multipart/form-data` field **`file`** with timeout 300 s,
   stores the returned data, and returns `201` with Session detail.
-- The uploaded video is not saved long-term.
 - If the ML service fails or times out, return `201` with `status: "failed"` and the
-  fields shown in section 5.
+  fields shown in section 5 — the recording is still stored and its `media_url` is set.
 
 ### `GET /api/sessions` — protected
 
@@ -102,6 +116,20 @@ Newest first, logged-in user's sessions only:
 ### `GET /api/sessions/<id>` — protected
 
 Returns one Session detail. Another user's session or an unknown id → `404`.
+
+### `GET /api/sessions/<id>/media` — protected
+
+Returns the recording stored for the session as raw bytes (not JSON).
+
+- `200 OK`: the stored file with `Content-Type` from the stored file (for example
+  `video/webm`, `audio/mpeg`, `audio/wav`) and
+  `Content-Disposition: inline; filename="<stored filename>"`.
+- Unknown id or another user's session → `404 {"detail": "..."}`.
+- The session exists but has no stored file (for example sessions created before
+  recordings were kept) → `404 {"detail": "..."}`.
+- No or invalid token → `401 {"detail": "..."}` (same as every protected endpoint).
+- The route is never public: the frontend fetches it with `Authorization: Token <token>`
+  (for example as a blob) and plays the result; there is no `/media/` route in nginx.
 
 ### `GET /api/dashboard/stats` — protected
 
@@ -139,6 +167,7 @@ Returned by `POST /api/sessions` and `GET /api/sessions/<id>`.
   ],
   "tips": ["Replace filler words with a short pause."],
   "model_version": "model-a-v1",
+  "media_url": "/api/sessions/7/media",
   "audio": {
     "transcript": "Hello everyone, today I will show...",
     "wpm": 142.0,
@@ -169,8 +198,14 @@ Rules:
 - `tips`: list of strings.
 - `model_version`: `"rules-v1"` when using the rule-based fallback, or `"model-a-v1"`
   when the team model is loaded.
+- `media_url`: string, always present. Relative URL `"/api/sessions/<id>/media"` when a
+  recording is stored for the session, `""` when no file is stored (for example sessions
+  created before recordings were kept). The recording is saved before analysis, so `failed`
+  sessions keep it and their `media_url` is set too.
 - When `status` is `"failed"`: `overall_score` null, `duration` null, `subscores` `{}`,
-  `explanation` `[]`, `tips` `[]`, `audio` `{}`, `model_version` `""`, `error` readable.
+  `explanation` `[]`, `tips` `[]`, `audio` `{}`, `model_version` `""`, `error` readable;
+  `media_url` follows the storage rule above (URL when the recording was saved, `""`
+  otherwise).
 
 ### Required `audio` keys
 
@@ -228,6 +263,10 @@ Returns `{"status":"ok"}`.
 ```
 
 - Missing or empty file → `400` or `422` with `{"detail":"..."}`.
+- The backend always forwards the bytes in field **`file`** with a filename ending in
+  `.webm` and the original content type, whatever the upload was (`mp3`, `wav`, `m4a`,
+  `mp4`, `mov`, `webm`). The ML service must decode the audio by content (ffmpeg), not by
+  file extension.
 - If the model file is absent, `/analyze` still returns this full shape using the
   loudness/pitch heuristic for `vocal_confidence` and `"model_version": "rules-v1"`.
 - All required `audio` keys from section 4 must always be present.
