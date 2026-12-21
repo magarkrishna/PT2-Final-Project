@@ -1,8 +1,11 @@
+import wave
 from pathlib import Path
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
+from app import analyzer
 from app.main import app
 
 CLIP = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "clip01_tts.mp3"
@@ -36,6 +39,79 @@ def test_bad_file(client):
     r = client.post("/analyze", files={"file": ("bad.mp4", b"not audio", "video/mp4")})
     assert r.status_code == 422
     assert r.json()["detail"]
+
+
+def _write_wav(path: Path, samples: np.ndarray, sr: int = 16000) -> None:
+    pcm = np.clip(samples, -1.0, 1.0)
+    pcm16 = (pcm * 32767).astype("<i2")
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm16.tobytes())
+
+
+def test_voiced_intervals_silence_and_room_tone():
+    sr = 16000
+    rng = np.random.default_rng(0)
+    assert analyzer._voiced_intervals(np.zeros(sr * 5), sr) == []
+    # Constant room tone at -50/-40 dBFS must not read as speech (the old
+    # librosa.effects.split(top_db=30) returned the whole file).
+    for dbfs in (-50, -40):
+        noise = rng.normal(0, 10 ** (dbfs / 20), sr * 5)
+        feats = analyzer.speech_pause_features(noise, sr, 5.0)
+        assert feats["speech_ratio"] == 0.0
+        assert analyzer.predict_vocal_confidence(noise, sr) is None
+
+
+def test_voiced_intervals_speech_like_bursts():
+    sr = 16000
+    t = np.arange(sr * 4) / sr
+    env = ((t % 0.75) < 0.5).astype(float)
+    y = 0.02 * env * np.sin(2 * np.pi * 220 * t)  # quiet, ~-37 dBFS bursts
+    feats = analyzer.speech_pause_features(y, sr, 4.0)
+    assert feats["speech_ratio"] > 0.3
+
+
+def test_build_scores_no_speech_zeroed():
+    audio = {
+        "speech_ratio": 0.0, "wpm": None, "filler_rate": 0.0,
+        "pause_count_per_min": 0.0, "vocal_confidence": 0.0,
+        "filler_count": 0, "transcript": "",
+    }
+    scores = analyzer.build_scores(audio)
+    assert scores["overall"] == 0.0
+    assert scores["subscores"] == {"pace": 0.0, "clarity": 0.0, "energy": 0.0}
+    assert any("assessed" in tip for tip in scores["tips"])
+
+
+def test_analyze_silence_scores_zero(client, tmp_path):
+    path = tmp_path / "silence.wav"
+    _write_wav(path, np.zeros(16000 * 5))
+    with open(path, "rb") as f:
+        r = client.post("/analyze", files={"file": ("silence.wav", f, "audio/wav")})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["audio"]["speech_ratio"] == 0.0
+    assert body["audio"]["wpm"] is None
+    assert body["audio"]["transcript"] == ""
+    assert body["audio"]["vocal_confidence"] == 0.0
+    assert body["audio"]["pitch_std"] == 0.0
+    assert body["audio"]["energy_std"] == 0.0
+    assert body["scores"]["overall"] == 0.0
+    assert body["scores"]["subscores"] == {"pace": 0.0, "clarity": 0.0, "energy": 0.0}
+
+
+def test_analyze_room_tone_scores_zero(client, tmp_path):
+    rng = np.random.default_rng(1)
+    path = tmp_path / "room_tone.wav"
+    _write_wav(path, rng.normal(0, 10 ** (-50 / 20), 16000 * 8))
+    with open(path, "rb") as f:
+        r = client.post("/analyze", files={"file": ("room_tone.wav", f, "audio/wav")})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["audio"]["speech_ratio"] == 0.0
+    assert body["scores"]["overall"] == 0.0
 
 
 @pytest.mark.skipif(not CLIP.exists(), reason="TTS test clip not present (gitignored fixture)")
