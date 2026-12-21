@@ -37,30 +37,37 @@ FastAPI ml-service (:5000)  —  ffmpeg + librosa + faster-whisper + vocal model
 
 Inside Docker: `frontend` proxies `/api/` to `http://backend:8000`; the backend calls
 `http://ml-service:5000`; PostgreSQL is at `db:5432` (user `app_user`, password
-`change_me`, database `app_db`; named volume `postgres_data`).
+`change_me`, database `app_db`; named volume `postgres_data`). Stored recordings live in
+`/app/media` (named volume `media_data`).
 
 ## Request flow
 
 1. A user registers or logs in; the frontend stores the returned token and user.
 2. On `record.html` the browser records camera + microphone with `MediaRecorder` (up to
-   60 seconds) and uploads it as multipart field `video` to `POST /api/sessions`.
-3. Django forwards the file to `{ML_SERVICE_URL}/analyze` as multipart field `file`.
+   60 seconds) — or the user uploads an existing audio/video file, or picks a bundled
+   sample speech — and sends it as multipart field `video` to `POST /api/sessions`.
+3. Django saves the recording to `MEDIA_ROOT` (`/app/media`, volume `media_data`) and
+   forwards the bytes to `{ML_SERVICE_URL}/analyze` as multipart field `file`.
 4. FastAPI extracts the audio with `ffmpeg`, measures pauses/pitch/loudness with `librosa`,
    transcribes with `faster-whisper`, runs the vocal-energy model, and returns `duration`,
    `audio` and `scores`.
-5. Django saves the session/report in PostgreSQL and returns the Session detail.
-6. The browser opens `report.html?id=<id>`, which calls `GET /api/sessions/<id>` and shows
-   the report.
+5. Django saves the session/report in PostgreSQL and returns the Session detail including
+   `media_url` (`/api/sessions/<id>/media`).
+6. The browser opens `report.html?id=<id>`, which calls `GET /api/sessions/<id>` for the
+   report and `GET /api/sessions/<id>/media` (with the token, as a blob) to play the saved
+   recording next to it.
 
 If the ML call fails, the backend still returns `201` with `status: "failed"` and a
-readable `error`; the report page shows it.
+readable `error`; the recording is kept and the report page shows the error and the player.
 
 ## Simple scope
 
 - Audio-only report: pace, clarity, vocal energy. No gesture or eye-contact detection.
 - One team vocal-energy model. `faster-whisper`, `librosa` and `ffmpeg` are helper tools.
 - Django REST Framework token authentication (header `Authorization: Token <token>`).
-- The uploaded video is not stored; it is only forwarded to the ML service.
+- The uploaded recording is stored per user (volume `media_data`) and played back on the
+  report page; it is only reachable through the protected `GET /api/sessions/<id>/media`
+  endpoint (no public `/media/` route).
 - Four Docker containers: frontend, backend, ml-service, db.
 
 ## Repository layout
@@ -73,7 +80,8 @@ frontend/                static pages, css, js (Jiarul)
 ml/                      FastAPI service at app/main.py, training script, small model + results (Emmanuel)
   Dockerfile .dockerignore (Krishna)
 docs/contract.md         shared API, JSON, ports and auth contract (everyone reads this)
-docker-compose.yml       four services with healthchecks and PostgreSQL volume
+docker-compose.yml       four services with healthchecks, PostgreSQL volume `postgres_data`
+                         and recordings volume `media_data`
 .env.example             environment variable template
 ```
 
@@ -84,9 +92,12 @@ docker-compose.yml       four services with healthchecks and PostgreSQL volume
 1. Optional: copy `.env.example` to `.env` if you want to override defaults.
 2. From the repository root run `docker compose up --build`.
 3. Open `http://localhost:3000` in Chrome or Edge. Use `localhost` so the camera works.
+   On `record.html` you can record with the camera, upload an audio/video file instead, or
+   try a bundled sample speech.
 4. Health URLs: `http://localhost:8000/api/health` and `http://localhost:5000/health`.
 
-Stop with `docker compose down`; remove the database volume with `docker compose down -v`.
+Stop with `docker compose down` (keeps the database and stored recordings);
+`docker compose down -v` removes both volumes (users, sessions and recordings).
 
 ### Local development (without Docker)
 
@@ -106,9 +117,10 @@ Full shapes are in [`docs/contract.md`](docs/contract.md).
 | GET | `/api/health` | no | backend health |
 | POST | `/api/auth/register` | no | create account → `{token, user}` |
 | POST | `/api/auth/login` | no | sign in → `{token, user}` |
-| POST | `/api/sessions` | Token | upload `video` and analyse it |
+| POST | `/api/sessions` | Token | upload `video` (camera recording or audio/video file) and analyse it |
 | GET | `/api/sessions` | Token | list own sessions |
-| GET | `/api/sessions/<id>` | Token | session report detail |
+| GET | `/api/sessions/<id>` | Token | session report detail (includes `media_url`) |
+| GET | `/api/sessions/<id>/media` | Token | stored recording bytes (binary; owner only) |
 | GET | `/api/dashboard/stats` | Token | total/average/best and subscore averages |
 | GET | `/health` | no | ML service health |
 | POST | `/analyze` | no | multipart `file` → `{duration, audio, scores}` |
@@ -166,8 +178,23 @@ The service also works without the model file using a loudness/pitch heuristic a
 - **A report says "failed"**: the backend could not reach the ML service. Check
   `docker compose ps` and `docker compose logs --tail 50 ml-service backend`, make sure
   `http://localhost:5000/health` answers, then record again.
-- **Start from a clean state**: `docker compose down -v` also deletes the `postgres_data`
-  volume, so all users and sessions are removed.
+- **Recordings use disk space**: every upload is stored in the `media_data` volume (kept on
+  `done` and `failed` sessions alike). Check them with
+  `docker compose exec backend ls -lh /app/media` or `docker volume ls`; a `video/webm`
+  recording of 40 s can be tens of MB. To wipe them (and the database):
+  `docker compose down -v`.
+- **The report page can't play the recording**: `GET /api/sessions/<id>/media` returns
+  `404 {"detail": ...}` when the session has no stored file (for example sessions created
+  before recordings were kept) or when the database and the `media_data` volume are out of
+  sync (e.g. the volume was removed without resetting the database). `401` means the token
+  is missing — the player fetches the file with the `Authorization: Token` header, not a
+  plain URL.
+- **Uploading a file instead of recording**: `record.html` accepts mp3, wav, m4a, mp4, mov
+  or webm (audio or video) files up to 200 MB, plus a bundled sample speech for a
+  no-camera, no-noise demo. Recordings longer than 60 s are accepted; they just take longer
+  to analyse.
+- **Start from a clean state**: `docker compose down -v` deletes both the `postgres_data`
+  and `media_data` volumes, so all users, sessions and stored recordings are removed.
 
 ## Working rules
 
