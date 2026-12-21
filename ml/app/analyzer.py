@@ -46,6 +46,13 @@ _VAD_MERGE_GAP_SEC = 0.2
 _VAD_MIN_INTERVAL_SEC = 0.05
 _NO_SPEECH_MIN_VOICED_SEC = 0.5
 _NO_SPEECH_MAX_SPEECH_RATIO = 0.05
+# Fail-closed speech evidence: loud non-speech (clapping, footsteps, chair
+# noise) can exceed every energy/activity threshold, so the transcript is
+# the arbiter -- no credible words means no speech, at any volume. Whisper
+# segments Whisper itself believes are not speech (no_speech_prob above
+# this) are discarded as hallucinations before words are counted. Real
+# speech segments measure ~0.02-0.11 on the TTS fixture.
+_WHISPER_MAX_NO_SPEECH_PROB = 0.6
 
 
 def init_whisper_model() -> None:
@@ -275,15 +282,32 @@ def loudness_pitch_features(
     return {"energy_std": energy_std, "pitch_std": pitch_std}
 
 
-def transcribe_wav(wav_path: Path) -> str:
+def _whisper_segments(wav_path: Path) -> list:
     model = _get_whisper_model()
     if model is None:
-        return ""
+        return []
     try:
         segments, _info = model.transcribe(str(wav_path))
-        return "".join(segment.text for segment in segments).strip()
+        return list(segments)
     except Exception:
-        return ""
+        return []
+
+
+def transcribe_wav(wav_path: Path) -> str:
+    return "".join(segment.text for segment in _whisper_segments(wav_path)).strip()
+
+
+def _credible_transcript(segments: list) -> str:
+    """Transcript from segments Whisper believes are actually speech.
+
+    Segments with no_speech_prob above the threshold are hallucinations
+    over noise/music and their words must not count as speech evidence.
+    """
+    return "".join(
+        segment.text
+        for segment in segments
+        if getattr(segment, "no_speech_prob", 0.0) <= _WHISPER_MAX_NO_SPEECH_PROB
+    ).strip()
 
 
 _FILLER_PHRASES = [
@@ -369,9 +393,13 @@ def build_scores(audio: dict, model_version: str = "rules-v1") -> dict:
 
     # No-speech recordings score zero across the board instead of the
     # vacuous clarity=100 / pace-floor the formulas would otherwise give.
-    no_speech = audio.get("speech_ratio", 1.0) <= _NO_SPEECH_MAX_SPEECH_RATIO or (
-        wpm is None and vocal == 0.0 and not audio.get("transcript")
-    )
+    # Tier A: (near-)silence. Tier B: no credible transcribed words at ANY
+    # volume/activity -- loud non-speech (clapping measured 73% "speech
+    # ratio", footsteps, chair noise) must score 0, and the emotion model's
+    # guess or the pace-70/clarity-100 defaults must not override that.
+    speech_ratio = audio.get("speech_ratio", 1.0)
+    word_count = len(re.findall(r"[A-Za-z']+", audio.get("transcript") or ""))
+    no_speech = speech_ratio <= _NO_SPEECH_MAX_SPEECH_RATIO or word_count == 0
     if no_speech:
         explanation = [
             {"factor": "Pace", "value": "No transcript", "score": 0.0,
@@ -494,17 +522,26 @@ def analyze_audio_file(input_path: Path) -> dict:
             model_version = "rules-v1"
         else:
             audio.update(loudness_pitch_features(y, sr, intervals=intervals))
-            transcript = transcribe_wav(wav_path)
+            transcript = _credible_transcript(_whisper_segments(wav_path))
             audio["transcript"] = transcript
             audio.update(text_features(transcript, duration))
-            model_prediction = predict_vocal_confidence(y, sr)
-            if model_prediction is not None:
-                audio["vocal_confidence"], model_version = model_prediction
-            else:
-                audio["vocal_confidence"] = vocal_confidence_heuristic(
-                    audio["energy_std"], audio["pitch_std"], audio["speech_ratio"]
-                )
+            if not re.findall(r"[A-Za-z']+", transcript):
+                # Tier B (see build_scores): no credible words at any volume
+                # or activity level is not speech -- clapping/chair noise
+                # passes the VAD easily. Skip the emotion model and zero
+                # the audio fields so the reported key numbers match the
+                # zeroed scores.
+                audio.update({"energy_std": 0.0, "pitch_std": 0.0, "vocal_confidence": 0.0})
                 model_version = "rules-v1"
+            else:
+                model_prediction = predict_vocal_confidence(y, sr)
+                if model_prediction is not None:
+                    audio["vocal_confidence"], model_version = model_prediction
+                else:
+                    audio["vocal_confidence"] = vocal_confidence_heuristic(
+                        audio["energy_std"], audio["pitch_std"], audio["speech_ratio"]
+                    )
+                    model_version = "rules-v1"
 
     scores = build_scores(audio, model_version=model_version)
     return {"duration": float(duration), "audio": audio, "scores": scores}
