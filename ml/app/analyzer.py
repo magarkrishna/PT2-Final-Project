@@ -32,6 +32,28 @@ _EMOTION_EXTRACTOR = None
 _EMOTION_MODEL = None
 _EMOTION_TRIED = False
 
+# Voice-activity gate: a frame is voiced only if its RMS level (dBFS) clears
+# an absolute floor and sits above the recording's own noise floor. This
+# replaces librosa.effects.split(top_db=30), whose threshold is relative to
+# the loudest sample in the file, so constant room tone (or even digital
+# silence) was classified as 100% speech.
+_VAD_FRAME_LENGTH = 512
+_VAD_HOP_LENGTH = 256
+_VAD_DB_FLOOR = -50.0
+_VAD_DB_CEILING = -25.0
+_VAD_NOISE_MARGIN_DB = 12.0
+_VAD_MERGE_GAP_SEC = 0.2
+_VAD_MIN_INTERVAL_SEC = 0.05
+_NO_SPEECH_MIN_VOICED_SEC = 0.5
+_NO_SPEECH_MAX_SPEECH_RATIO = 0.05
+# Fail-closed speech evidence: loud non-speech (clapping, footsteps, chair
+# noise) can exceed every energy/activity threshold, so the transcript is
+# the arbiter -- no credible words means no speech, at any volume. Whisper
+# segments Whisper itself believes are not speech (no_speech_prob above
+# this) are discarded as hallucinations before words are counted. Real
+# speech segments measure ~0.02-0.11 on the TTS fixture.
+_WHISPER_MAX_NO_SPEECH_PROB = 0.6
+
 
 def init_whisper_model() -> None:
     global _WHISPER_MODEL, _WHISPER_TRIED
@@ -79,11 +101,20 @@ def predict_vocal_confidence(y: np.ndarray, sr: int) -> tuple[float, str] | None
     if _EMOTION_BUNDLE is None or _EMOTION_MODEL is None or _EMOTION_EXTRACTOR is None:
         return None
     try:
+        # The emotion classifier has no silence class, so only feed it chunks
+        # that actually contain voiced audio; silent chunks would otherwise
+        # be classified as a (weighted-high) emotion.
+        intervals = _voiced_intervals(y, sr)
+        if not intervals:
+            return None
         chunk_len = 3 * sr
         chunks = []
         for start in range(0, len(y), chunk_len):
             chunk = y[start:start + chunk_len]
-            if len(chunk) >= sr:
+            if len(chunk) < sr:
+                continue
+            voiced = _overlap_samples(intervals, start, start + len(chunk))
+            if voiced >= 0.5 * sr:
                 chunks.append(chunk)
         if not chunks:
             return None
@@ -138,7 +169,54 @@ def load_audio(input_path: Path) -> tuple[np.ndarray, int, float]:
     return y, sr, duration
 
 
-def speech_pause_features(y: np.ndarray, sr: int, duration: float) -> dict:
+def _voiced_intervals(y: np.ndarray, sr: int) -> list[tuple[int, int]]:
+    """Sample ranges whose frame RMS clears the absolute/adaptive VAD gate.
+
+    The threshold is the recording's 10th-percentile frame level + 12 dB,
+    clipped to [-50, -25] dBFS: constant room tone sits at its own noise
+    floor and never clears it, while real speech (with pauses and quiet
+    syllables dragging the percentile down) does.
+    """
+    if len(y) == 0 or sr <= 0:
+        return []
+    rms = librosa.feature.rms(
+        y=y, frame_length=_VAD_FRAME_LENGTH, hop_length=_VAD_HOP_LENGTH
+    )[0]
+    if len(rms) == 0:
+        return []
+    db = 20 * np.log10(rms + 1e-12)
+    if float(np.max(db)) <= _VAD_DB_FLOOR:
+        return []
+    threshold = float(
+        np.clip(np.percentile(db, 10) + _VAD_NOISE_MARGIN_DB, _VAD_DB_FLOOR, _VAD_DB_CEILING)
+    )
+
+    intervals: list[tuple[int, int]] = []
+    start: int | None = None
+    for i, voiced in enumerate(db > threshold):
+        if voiced and start is None:
+            start = i * _VAD_HOP_LENGTH
+        if start is not None and (not voiced or i == len(db) - 1):
+            end = i * _VAD_HOP_LENGTH + _VAD_FRAME_LENGTH if voiced else i * _VAD_HOP_LENGTH
+            intervals.append((start, min(end, len(y))))
+            start = None
+
+    merged: list[tuple[int, int]] = []
+    for a, b in intervals:
+        if merged and a - merged[-1][1] < _VAD_MERGE_GAP_SEC * sr:
+            merged[-1] = (merged[-1][0], b)
+        else:
+            merged.append((a, b))
+    return [(a, b) for a, b in merged if b - a >= _VAD_MIN_INTERVAL_SEC * sr]
+
+
+def _overlap_samples(intervals: list[tuple[int, int]], start: int, end: int) -> int:
+    return sum(max(0, min(b, end) - max(a, start)) for a, b in intervals)
+
+
+def speech_pause_features(
+    y: np.ndarray, sr: int, duration: float, intervals: list[tuple[int, int]] | None = None
+) -> dict:
     if duration <= 0 or len(y) == 0:
         return {
             "speech_ratio": 0.0,
@@ -147,7 +225,8 @@ def speech_pause_features(y: np.ndarray, sr: int, duration: float) -> dict:
             "max_pause_sec": 0.0,
         }
 
-    intervals = librosa.effects.split(y, top_db=30)
+    if intervals is None:
+        intervals = _voiced_intervals(y, sr)
     speech_seconds = float(sum(int(end) - int(start) for start, end in intervals) / sr)
     speech_ratio = min(1.0, speech_seconds / duration)
 
@@ -165,11 +244,16 @@ def speech_pause_features(y: np.ndarray, sr: int, duration: float) -> dict:
     }
 
 
-def loudness_pitch_features(y: np.ndarray, sr: int) -> dict:
+def loudness_pitch_features(
+    y: np.ndarray, sr: int, intervals: list[tuple[int, int]] | None = None
+) -> dict:
     if len(y) == 0:
         return {"energy_std": 0.0, "pitch_std": 0.0}
 
-    intervals = librosa.effects.split(y, top_db=30)
+    if intervals is None:
+        intervals = _voiced_intervals(y, sr)
+    if not intervals:
+        return {"energy_std": 0.0, "pitch_std": 0.0}
 
     # Loudness variation (dB) over voiced frames only.
     rms = librosa.feature.rms(y=y, frame_length=2048, hop_length=512)[0]
@@ -198,15 +282,32 @@ def loudness_pitch_features(y: np.ndarray, sr: int) -> dict:
     return {"energy_std": energy_std, "pitch_std": pitch_std}
 
 
-def transcribe_wav(wav_path: Path) -> str:
+def _whisper_segments(wav_path: Path) -> list:
     model = _get_whisper_model()
     if model is None:
-        return ""
+        return []
     try:
         segments, _info = model.transcribe(str(wav_path))
-        return "".join(segment.text for segment in segments).strip()
+        return list(segments)
     except Exception:
-        return ""
+        return []
+
+
+def transcribe_wav(wav_path: Path) -> str:
+    return "".join(segment.text for segment in _whisper_segments(wav_path)).strip()
+
+
+def _credible_transcript(segments: list) -> str:
+    """Transcript from segments Whisper believes are actually speech.
+
+    Segments with no_speech_prob above the threshold are hallucinations
+    over noise/music and their words must not count as speech evidence.
+    """
+    return "".join(
+        segment.text
+        for segment in segments
+        if getattr(segment, "no_speech_prob", 0.0) <= _WHISPER_MAX_NO_SPEECH_PROB
+    ).strip()
 
 
 _FILLER_PHRASES = [
@@ -289,6 +390,37 @@ def build_scores(audio: dict, model_version: str = "rules-v1") -> dict:
     filler_rate = audio["filler_rate"]
     pause_rate = audio["pause_count_per_min"]
     vocal = audio["vocal_confidence"]
+
+    # No-speech recordings score zero across the board instead of the
+    # vacuous clarity=100 / pace-floor the formulas would otherwise give.
+    # Tier A: (near-)silence. Tier B: no credible transcribed words at ANY
+    # volume/activity -- loud non-speech (clapping measured 73% "speech
+    # ratio", footsteps, chair noise) must score 0, and the emotion model's
+    # guess or the pace-70/clarity-100 defaults must not override that.
+    speech_ratio = audio.get("speech_ratio", 1.0)
+    word_count = len(re.findall(r"[A-Za-z']+", audio.get("transcript") or ""))
+    no_speech = speech_ratio <= _NO_SPEECH_MAX_SPEECH_RATIO or word_count == 0
+    if no_speech:
+        explanation = [
+            {"factor": "Pace", "value": "No transcript", "score": 0.0,
+             "impact": "negative", "text": "No speech was detected in the recording."},
+            {"factor": "Filler words", "value": f"{audio.get('filler_count', 0)} (0.0 per 100 words)",
+             "score": 0.0, "impact": "negative", "text": "No speech was detected in the recording."},
+            {"factor": "Pauses", "value": f"{pause_rate:.1f} per minute",
+             "score": 0.0, "impact": "negative", "text": "No speech was detected in the recording."},
+            {"factor": "Vocal energy", "value": "0.00 out of 1",
+             "score": 0.0, "impact": "negative", "text": "No speech was detected in the recording."},
+        ]
+        return {
+            "overall": 0.0,
+            "subscores": {"pace": 0.0, "clarity": 0.0, "energy": 0.0},
+            "explanation": explanation,
+            "tips": [
+                "Speak a few sentences so your talk can be assessed.",
+                "If you did speak, check your microphone and recording volume.",
+            ],
+            "model_version": model_version,
+        }
 
     pace = round(_pace_score(wpm), 1)
     clarity = round(_clamp(100 - 8 * filler_rate - 4 * max(0.0, pause_rate - 8)), 1)
@@ -374,19 +506,42 @@ def analyze_audio_file(input_path: Path) -> dict:
             raise ValueError("The uploaded file does not contain readable audio.")
 
         audio: dict = {}
-        audio.update(speech_pause_features(y, sr, duration))
-        audio.update(loudness_pitch_features(y, sr))
-        transcript = transcribe_wav(wav_path)
-        audio["transcript"] = transcript
-        audio.update(text_features(transcript, duration))
-        model_prediction = predict_vocal_confidence(y, sr)
-        if model_prediction is not None:
-            audio["vocal_confidence"], model_version = model_prediction
-        else:
-            audio["vocal_confidence"] = vocal_confidence_heuristic(
-                audio["energy_std"], audio["pitch_std"], audio["speech_ratio"]
-            )
+        intervals = _voiced_intervals(y, sr)
+        audio.update(speech_pause_features(y, sr, duration, intervals=intervals))
+        voiced_seconds = sum(b - a for a, b in intervals) / sr if sr else 0.0
+        no_speech = (
+            voiced_seconds < _NO_SPEECH_MIN_VOICED_SEC
+            or audio["speech_ratio"] < _NO_SPEECH_MAX_SPEECH_RATIO
+        )
+        if no_speech:
+            # Skip Whisper and the emotion model: both hallucinate/classify
+            # confidently on silence. build_scores() zeroes every subscore.
+            audio.update({"energy_std": 0.0, "pitch_std": 0.0, "transcript": ""})
+            audio.update(text_features("", duration))
+            audio["vocal_confidence"] = 0.0
             model_version = "rules-v1"
+        else:
+            audio.update(loudness_pitch_features(y, sr, intervals=intervals))
+            transcript = _credible_transcript(_whisper_segments(wav_path))
+            audio["transcript"] = transcript
+            audio.update(text_features(transcript, duration))
+            if not re.findall(r"[A-Za-z']+", transcript):
+                # Tier B (see build_scores): no credible words at any volume
+                # or activity level is not speech -- clapping/chair noise
+                # passes the VAD easily. Skip the emotion model and zero
+                # the audio fields so the reported key numbers match the
+                # zeroed scores.
+                audio.update({"energy_std": 0.0, "pitch_std": 0.0, "vocal_confidence": 0.0})
+                model_version = "rules-v1"
+            else:
+                model_prediction = predict_vocal_confidence(y, sr)
+                if model_prediction is not None:
+                    audio["vocal_confidence"], model_version = model_prediction
+                else:
+                    audio["vocal_confidence"] = vocal_confidence_heuristic(
+                        audio["energy_std"], audio["pitch_std"], audio["speech_ratio"]
+                    )
+                    model_version = "rules-v1"
 
     scores = build_scores(audio, model_version=model_version)
     return {"duration": float(duration), "audio": audio, "scores": scores}
