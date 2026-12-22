@@ -2756,3 +2756,61 @@ main.container {
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* Frontend upgrade: password reveal, upload samples, saved media, session finder. */
+.password-wrap { position: relative; }
+.password-wrap input { padding-right: 78px; }
+.password-toggle {
+  position: absolute; right: 7px; top: 50%; transform: translateY(-50%);
+  padding: 5px 9px; border: 0; border-radius: 4px; background: transparent;
+  color: var(--accent); font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer;
+}
+.password-toggle:hover, .password-toggle:focus-visible { background: var(--khaki-100); }
+.record-upload-section { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--line); }
+.record-upload-section h2 { margin-bottom: 8px; font-size: 1.35rem; }
+.record-upload-section .hint { margin: 6px 0 12px; }
+.record-upload-section input[type=file] {
+  display: block; width: 100%; max-width: 100%; padding: 9px 11px; border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit;
+}
+.upload-picker-label { display: block; margin: 14px 0 7px; font-weight: 600; font-size: 0.87rem; }
+.selected-file-info { overflow-wrap: anywhere; margin: 12px 0; font-size: 0.88rem; color: var(--ink-soft); }
+.record-upload-section .button-row { justify-content: flex-start; }
+.record-upload-section .sample-area { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); }
+.sample-area h3 { margin-bottom: 5px; font-size: 1.12rem; }
+.record-upload-section .alert { margin-top: 14px; }
+.record-upload-section #external-upload-status { margin-top: 12px; }
+.report-media { margin: 18px 0; padding: 24px 30px; }
+.report-media h2 { margin-bottom: 10px; font-size: 1.35rem; }
+.report-media audio { display: block; width: 100%; max-width: 580px; }
+.trend-hint { color: var(--muted); font-size: 0.79rem; margin: 0 0 10px; }
+.trend-chart { position: relative; }
+.trend-hit-area { fill: transparent; cursor: pointer; }
+.trend-point-link { cursor: pointer; outline: none; }
+.trend-point-link:hover .trend-dot, .trend-point-link:focus .trend-dot { fill: var(--accent); stroke-width: 3; }
+.trend-point-link:focus-visible .trend-hit-area { stroke: var(--accent); stroke-width: 1.5; }
+.trend-tooltip {
+  position: absolute; z-index: 2; min-width: 210px; max-width: 220px; display: flex; flex-direction: column;
+  gap: 2px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm); box-shadow: 0 7px 20px rgba(40,34,21,.14);
+  color: var(--ink); pointer-events: none; font-size: 0.82rem;
+}
+.trend-tooltip strong { font-size: 0.87rem; }
+.trend-tooltip small { color: var(--muted); }
+.session-search-label { display: block; margin: 16px 0 6px; font-size: 0.8rem; font-weight: 700; }
+.session-search { width: 100%; max-width: 400px; margin-bottom: 12px; padding: 10px 12px;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; }
+.session-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.session-pagination { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+.session-pagination span { font-size: .82rem; color: var(--muted); }
+/* Remove the highlighted row's decorative background, retain clear focus and navigation. */
+.session-row:hover { background: transparent; box-shadow: none; }
+.session-row:focus-visible { background: transparent; box-shadow: none; outline: 2px solid var(--accent); outline-offset: 2px; }
+.session-row:hover .session-date { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 600px) {
+  .report-media { padding: 18px 16px; }
+  .session-pagination { justify-content: space-between; }
+  .record-upload-section .button-row { flex-wrap: wrap; }
+}
+@media print { #session-media { display: none !important; } }

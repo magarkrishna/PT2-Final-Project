@@ -10,13 +10,14 @@ This folder contains everything for the browser side **except** `frontend/Docker
 | `index.html` | Landing page: short explanation, Sign in / Create account buttons and a "See a sample report" link |
 | `register.html` | Create an account (full name, email, password, confirm password) |
 | `login.html` | Sign in (email, password) |
-| `dashboard.html` | Summary cards, score trend chart and recent sessions list with All / Done / Failed filters |
-| `record.html` | Camera page: turn on camera, live preview, record up to 60 s, playback, start over, analyse and upload |
-| `report.html` | Full report for one session (`report.html?id=<session id>`); `report.html?demo=1` shows a static sample report |
+| `dashboard.html` | Summary cards, clickable score trend points with custom tooltips, searchable and paginated sessions with status filters |
+| `record.html` | Camera recorder (5–60 s), audio/video file upload (up to 200 MB, no 60 s cap), and bundled sample analysis |
+| `report.html` | Full report with protected saved-recording audio player for done/failed sessions (`report.html?id=<session id>`); `report.html?demo=1` shows a static sample report |
+| `assets/samples/sample-male.mp3`, `sample-female.mp3` | Two short original locally synthesised voice samples (see licence note below) |
 | `favicon.svg` | Small offline icon |
 | `css/style.css` | One stylesheet for all pages (warm khaki theme, responsive down to about 390 px, print rules for the report) |
 | `js/config.js` | Sets `window.API_BASE` (empty by default; see "Local testing") |
-| `js/api.js` | **The only file that calls `fetch`**: base URL, token header, errors, 401 redirect, all six API calls |
+| `js/api.js` | **The only file that calls `fetch`**: base URL, token header, errors, 401 redirect, all API calls, including protected binary media retrieval |
 | `js/ui.js` | Shared header/nav state, user name/email, Sign out, "already signed in" notice on auth pages, error boxes, busy buttons, number/date formatters |
 | `js/index.js`, `register.js`, `login.js`, `dashboard.js`, `record.js`, `report.js` | One small script per page |
 
@@ -68,17 +69,20 @@ Camera access only works on `http://localhost` or HTTPS. If the page is opened f
 | `API.getSessions()` | `GET /api/sessions` | `dashboard.js` |
 | `API.getSession(id)` | `GET /api/sessions/<id>` | `report.js` |
 | `API.createSession(formData)` | `POST /api/sessions` (multipart field `video`) | `record.js` |
+| `API.getSessionMedia(id)` | `GET /api/sessions/<id>/media`, authenticated binary Blob | `report.js` |
+| `API.getBundledSample(path)` | `GET assets/samples/<filename>.mp3` (static asset, no token) | `record.js` |
 
 ### `register.html` / `login.html`
 - Both pages carry a **Sign in | Create account** tab switch at the top of the form card, so the current page is obvious and switching takes one click.
 - Client checks first (all fields filled, email looks valid, password at least 6 characters, passwords match), then the request is sent. The server validates everything again and its `detail` message is shown if it rejects.
+- Password fields have accessible Show/Hide controls without affecting the form or submitted value.
 - On success the token + user are saved and the browser goes to `dashboard.html`.
 
 ### `dashboard.html`
 - On load it calls `GET /api/dashboard/stats` and `GET /api/sessions` in parallel.
 - Four summary cards: **Total sessions**, **Average score**, **Best score**, **Category averages** (Pace, Clarity, Vocal energy with small bars). Missing/null values show an en dash.
-- **Score trend**: a small inline-SVG line chart of the overall scores of the last (up to) 8 analysed talks, drawn from the same sessions list. It appears once there are at least two analysed talks; dashed guides mark the 60 and 80 band thresholds.
-- **Recent sessions**: newest first; each row shows the date, a done/failed label and the score (dash when null) and links to `report.html?id=<id>`. Filter chips **All / Done / Failed** with counts filter the list in the browser.
+- **Score trend**: a small inline-SVG line chart of the overall scores of the last (up to) 8 analysed talks, drawn from the same sessions list. It appears once there are at least two analysed talks; dashed guides mark the 60 and 80 band thresholds. Hover or keyboard-focus each point for a custom date, status and score card; select a point to open its report.
+- **Recent sessions**: newest first, searchable by date or session ID; 10 items per page with Previous/Next controls. Each row links to its report; filter chips **All / Done / Failed** narrow the list in the browser. The row hover no longer has a solid background.
 - No sessions yet: friendly empty state with a link to `record.html`.
 - Load failure: visible error message + **Try again** button.
 
@@ -91,10 +95,14 @@ Camera access only works on `http://localhost` or HTTPS. If the page is opened f
 4. Clicking **Analyse my talk**:
    - both buttons are disabled and the panel *"Analysing your talk. This can take 30 to 90 seconds."* appears;
    - the blob is sent as `FormData` with field name **`video`** (`talk-<timestamp>.webm`) to `POST /api/sessions`;
-   - if the response has `status: "failed"`, its `error` message is shown in the alert box and the buttons are re-enabled so the user can retry or start over;
+   - if the response has `status: "failed"`, the browser still opens its report, since the backend stores that recording before analysis and the failed report can play it;
    - any HTTP/network error is shown the same way (retry possible);
    - otherwise the browser goes to `report.html?id=<session.id>`.
 5. Leaving the page (`pagehide`) stops every camera/microphone track and revokes the playback URL. If the page is restored from the back/forward cache, it resets and asks for the camera again. Closing the tab mid-recording asks for confirmation.
+
+**Upload instead of recording:** Users may select `.mp3`, `.wav`, `.m4a`, `.mp4`, `.mov`, or `.webm` up to 200 MiB (the UI labels this 200 MB). The selected file name and size are shown before analysis. Uploads can be longer than 60 seconds; only the *camera recorder* has the 60-second time limit. The exact original filename and data are sent in multipart field `video`. A missing/empty/unsupported or oversized file is rejected before sending. While uploading, inputs/buttons are disabled and errors can be retried.
+
+**Bundled samples:** `assets/samples/sample-male.mp3` and `sample-female.mp3` are short original English test scripts synthesised locally with eSpeak and encoded to MP3 with FFmpeg. Buttons fetch each local asset and submit it through the same `/api/sessions` multipart upload flow. The original scripts and produced audio are dedicated to the public domain under CC0 1.0 to the extent any rights exist; these are synthetic voice examples, not real speakers. There are no third-party recordings. See `assets/samples/README.md` for scripts and provenance.
 
 Friendly camera messages: permission denied, no camera/microphone found, camera busy in another app, unsupported browser, insecure context (not `http://localhost` or HTTPS), plus a **Try again** button on the error box. If the device stops working mid-session the user is told and can retry.
 While recording, a gentle hint appears if the microphone has been quiet for the first few seconds.
@@ -102,7 +110,7 @@ While recording, a gentle hint appears if the microphone has been quiet for the 
 ### `report.html` (`js/report.js`)
 - Reads `?id=` from the URL. Missing: **"No report selected"** card with a link to `dashboard.html`.
 - `?demo=1` renders a static **sample report** (no API call, no login) with "Create a free account" as the main button. The landing page links to it.
-- `status === "failed"`: clear error card using `session.error`, with **Record again** and **Back to dashboard** links.
+- `status === "failed"`: clear error card using `session.error`, with **Record again** and **Back to dashboard** links; if `media_url` is populated, the saved audio player appears below the error.
 - Load error (404, another user's session, network): error card with the server's `detail` message.
 - `status === "done"` shows:
   - date (`created_at`) and duration in seconds;
@@ -113,6 +121,7 @@ While recording, a gentle hint appears if the microphone has been quiet for the 
   - **How to improve**: numbered tips;
   - **Transcript** paragraph, or *"No transcript available."* when empty;
   - a small **Analysis model** label with `model_version`.
+- **Your recording**: shown only for real sessions with non-empty `media_url`; binary audio comes from `API.getSessionMedia(id)` with `Authorization: Token <token>`, is played from a temporary Blob object URL, and is revoked on navigation/pagehide (and reloaded after a back/forward-cache restore). The audio player is hidden for the public demo and when printing.
 - **Copy summary** copies a plain-text version of the report (overall, subscores, notes, tips, transcript, model) to the clipboard, falling back to a hidden textarea when the async clipboard API is unavailable.
 - **Print / Save PDF** calls `window.print()`. The `@media print` rules turn the report into a clean sheet on white paper without the site header, footer or buttons.
 - All server text (transcript, tips, error messages) is inserted with `textContent`, never `innerHTML`.
@@ -120,6 +129,6 @@ While recording, a gentle hint appears if the microphone has been quiet for the 
 ## Notes / limitations
 - Only Chrome and Edge are targeted (MediaRecorder + WebM).
 - Missing values are shown with a single en dash; null scores stay null in the data, nothing is invented in the browser.
-- Recordings are kept in memory as a `Blob` only until the upload finishes; nothing is stored in the browser.
+- The browser retains recorded/uploaded bytes only temporarily; the backend stores recordings privately under `MEDIA_ROOT` and serves them via the authenticated media endpoint. No public `/media/` URL is exposed.
 - If `status` is done but some field is missing (for example `audio.wpm` is `null` because there was no speech), the report shows a dash for that number instead of crashing.
 - Everything here uses only the data the contract endpoints already return, so backend, ML and Docker work is unaffected.

@@ -74,6 +74,56 @@
     var printButton = document.getElementById("print-report");
     var currentSession = null;
     var copyTimer = null;
+    var mediaSection = document.getElementById("session-media");
+    var mediaPlayer = document.getElementById("session-media-player");
+    var mediaStatus = document.getElementById("session-media-status");
+    var mediaObjectUrl = "";
+    var mediaLoadId = 0;
+    var lastMediaSession = null;
+
+    function releaseMedia() {
+      mediaLoadId += 1;
+      mediaPlayer.pause();
+      mediaPlayer.removeAttribute("src");
+      mediaPlayer.load();
+      if (mediaObjectUrl) {
+        window.URL.revokeObjectURL(mediaObjectUrl);
+        mediaObjectUrl = "";
+      }
+    }
+
+    async function showSavedRecording(session) {
+      lastMediaSession = session;
+      releaseMedia();
+      mediaSection.hidden = true;
+      mediaPlayer.hidden = true;
+      mediaStatus.hidden = true;
+      if (!session || !session.media_url || session.id === null || session.id === undefined) return;
+
+      var requestId = ++mediaLoadId;
+      mediaSection.hidden = false;
+      mediaStatus.textContent = "Loading your saved recording…";
+      mediaStatus.hidden = false;
+      try {
+        var blob = await API.getSessionMedia(session.id);
+        if (requestId !== mediaLoadId) return;
+        if (!blob || !blob.size) throw new Error("The saved recording was empty.");
+        mediaObjectUrl = window.URL.createObjectURL(blob);
+        mediaPlayer.src = mediaObjectUrl;
+        mediaPlayer.hidden = false;
+        mediaStatus.hidden = true;
+      } catch (error) {
+        if (requestId !== mediaLoadId) return;
+        mediaStatus.textContent = (error && error.message) || "Could not load your saved recording.";
+        mediaStatus.hidden = false;
+      }
+    }
+
+    window.addEventListener("pagehide", releaseMedia);
+    /* A bfcache restore follows pagehide, so fetch a fresh private Blob URL. */
+    window.addEventListener("pageshow", function (event) {
+      if (event.persisted && lastMediaSession) showSavedRecording(lastMediaSession);
+    });
 
     function showOnly(target) {
       states.forEach(function (node) {
@@ -164,6 +214,7 @@
       }
 
       showOnly(failedState);
+      showSavedRecording(session);
       document.title = "Report unavailable · SpeakerScore";
     }
 
@@ -183,6 +234,7 @@
     /* ---- done session ------------------------------------------------------ */
     function renderReport(session) {
       currentSession = session;
+      showSavedRecording(session);
 
       var audio = session.audio && typeof session.audio === "object" ? session.audio : {};
       var subscores = session.subscores && typeof session.subscores === "object" ? session.subscores : {};

@@ -111,6 +111,7 @@
           <h2 id="trend-heading">Score trend</h2>
           <p class="trend-meta" id="trend-meta"></p>
         </div>
+        <p class="trend-hint">Hover, focus or select a point to view its details and open the report.</p>
         <div class="trend-chart" id="trend-chart"></div>
       </section>
 
@@ -148,8 +149,15 @@
           <span class="session-col-score">Score</span>
           <span></span>
         </div>
+        <label for="session-search" class="session-search-label">Find a recording</label>
+        <input id="session-search" class="session-search" type="search" placeholder="Search by date or session ID" autocomplete="off">
         <ul id="sessions-list" class="session-list" hidden></ul>
         <p id="sessions-filter-empty" class="filter-empty" hidden></p>
+        <nav id="sessions-pagination" class="session-pagination" aria-label="Recording pages" hidden>
+          <button type="button" id="sessions-prev" class="btn btn-secondary btn-small">Previous</button>
+          <span id="sessions-page-info" role="status" aria-live="polite"></span>
+          <button type="button" id="sessions-next" class="btn btn-secondary btn-small">Next</button>
+        </nav>
       </section>
     </div>
   </main>
@@ -157,7 +165,7 @@
   <footer class="site-footer">
     <div class="container footer-inner">
       <p><strong>SpeakerScore</strong>. Practise your talks, see your progress.</p>
-      <p>Recordings are analysed straight away and are not stored.</p>
+      <p>Recordings are saved securely to your account and available in your reports.</p>
     </div>
   </footer>
 

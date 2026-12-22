@@ -89,6 +89,13 @@
       </div>
     </section>
 
+    <!-- Protected saved recording: available for done and failed sessions, never in demo/print. -->
+    <section id="session-media" class="card report-media" aria-labelledby="session-media-heading" hidden>
+      <h2 id="session-media-heading">Your recording</h2>
+      <p id="session-media-status" class="hint" role="status" aria-live="polite">Loading your recording…</p>
+      <audio id="session-media-player" controls preload="none" aria-label="Your saved recording" hidden></audio>
+    </section>
+
     <!-- Done session: the full report -->
     <div id="report-content" hidden>
       <div class="page-head report-head">
@@ -190,7 +197,7 @@
   <footer class="site-footer">
     <div class="container footer-inner">
       <p><strong>SpeakerScore</strong>. Practise your talks, see your progress.</p>
-      <p>Recordings are analysed straight away and are not stored.</p>
+      <p>Recordings are saved securely to your account and available in your reports.</p>
     </div>
   </footer>
 

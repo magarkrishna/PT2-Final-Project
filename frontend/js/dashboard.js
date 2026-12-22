@@ -42,6 +42,11 @@
     var sessionsCols = document.getElementById("sessions-cols");
     var sessionsFilterEmpty = document.getElementById("sessions-filter-empty");
     var sessionFilters = document.getElementById("session-filters");
+    var sessionSearch = document.getElementById("session-search");
+    var sessionsPagination = document.getElementById("sessions-pagination");
+    var sessionsPrev = document.getElementById("sessions-prev");
+    var sessionsNext = document.getElementById("sessions-next");
+    var sessionsPageInfo = document.getElementById("sessions-page-info");
     var filterButtons = Array.prototype.slice.call(document.querySelectorAll(".filter-chip"));
     var filterCounts = {
       all: document.querySelector('[data-count="all"]'),
@@ -51,6 +56,9 @@
 
     var allSessions = [];
     var currentFilter = "all";
+    var currentSearch = "";
+    var currentPage = 1;
+    var PAGE_SIZE = 10;
     var pendingBars = [];
 
     /* ---- greeting ------------------------------------------------------ */
@@ -191,16 +199,44 @@
         }).join(" ")
       }));
 
+      var tooltip = UI.el("div", "trend-tooltip");
+      tooltip.hidden = true;
+      tooltip.setAttribute("role", "tooltip");
+      function showTooltip(point) {
+        tooltip.textContent = "";
+        tooltip.appendChild(UI.el("strong", null, UI.formatDate(point.session.created_at)));
+        tooltip.appendChild(UI.el("span", null, "Status: " + (point.session.status === "done" ? "Done" : "Failed")));
+        tooltip.appendChild(UI.el("span", null, "Score: " + point.score.toFixed(1) + " / 100"));
+        tooltip.appendChild(UI.el("small", null, "Select to open report"));
+        tooltip.hidden = false;
+        var factor = (svg.getBoundingClientRect().width || width) / width;
+        var tooltipWidth = 214;
+        tooltip.style.left = Math.max(4, Math.min(trendChart.clientWidth - tooltipWidth - 4, point.x * factor - tooltipWidth / 2)) + "px";
+        tooltip.style.top = Math.max(2, point.y * factor - 92) + "px";
+      }
+
       coords.forEach(function (point, index) {
         var latest = index === coords.length - 1;
-        var dot = svgEl("circle", {
-          cx: point.x.toFixed(1),
-          cy: point.y.toFixed(1),
+        var link = svgEl("a", {
+          href: "report.html?id=" + encodeURIComponent(point.session.id),
+          "class": "trend-point-link",
+          "aria-label": "Open report from " + UI.formatDate(point.session.created_at) +
+            ", status " + point.session.status + ", score " + point.score.toFixed(1) + " out of 100"
+        });
+        link.appendChild(svgEl("circle", {
+          cx: point.x.toFixed(1), cy: point.y.toFixed(1), r: 13,
+          "class": "trend-hit-area"
+        }));
+        link.appendChild(svgEl("circle", {
+          cx: point.x.toFixed(1), cy: point.y.toFixed(1),
           r: latest ? 5 : 3.5,
           "class": "trend-dot" + (latest ? " is-latest" : "")
-        });
-        dot.appendChild(svgEl("title", null, UI.formatDate(point.session.created_at) + ": " + point.score.toFixed(1)));
-        svg.appendChild(dot);
+        }));
+        link.addEventListener("pointerenter", function () { showTooltip(point); });
+        link.addEventListener("pointerleave", function () { tooltip.hidden = true; });
+        link.addEventListener("focus", function () { showTooltip(point); });
+        link.addEventListener("blur", function () { tooltip.hidden = true; });
+        svg.appendChild(link);
       });
 
       /* first and last dates under the axis */
@@ -232,6 +268,7 @@
       }, last.score.toFixed(1)));
 
       trendChart.appendChild(svg);
+      trendChart.appendChild(tooltip);
       trendMeta.textContent = "Last " + points.length + " analysed talks";
       trendCard.hidden = false;
     }
@@ -248,6 +285,7 @@
 
     function setFilter(filter) {
       currentFilter = filter;
+      currentPage = 1;
       filterButtons.forEach(function (button) {
         var active = button.getAttribute("data-filter") === filter;
         button.classList.toggle("is-active", active);
@@ -265,34 +303,50 @@
         sessionsFilterEmpty.hidden = true;
         sessionFilters.hidden = true;
         sessionsEmpty.hidden = false;
+        sessionsPagination.hidden = true;
+        sessionSearch.hidden = true;
         return;
       }
 
       sessionsEmpty.hidden = true;
+      sessionSearch.hidden = false;
       sessionFilters.hidden = false;
       updateFilterCounts();
 
       var visible = allSessions.filter(function (session) {
-        if (currentFilter === "done") return session && session.status === "done";
-        if (currentFilter === "failed") return session && session.status !== "done";
-        return true;
+        if (currentFilter === "done" && session.status !== "done") return false;
+        if (currentFilter === "failed" && session.status === "done") return false;
+        if (!currentSearch) return true;
+        var searchable = String(session.id) + " " + UI.formatDate(session.created_at) + " " +
+          String(session.created_at || "");
+        return searchable.toLowerCase().indexOf(currentSearch) !== -1;
       });
 
       if (!visible.length) {
         sessionsList.hidden = true;
         sessionsCols.hidden = true;
-        sessionsFilterEmpty.textContent = currentFilter === "failed"
-          ? "No failed sessions. Every session so far has been analysed."
-          : "No finished sessions yet.";
+        sessionsFilterEmpty.textContent = currentSearch
+          ? "No recordings match your search."
+          : currentFilter === "failed"
+            ? "No failed sessions. Every session so far has been analysed."
+            : "No finished sessions yet.";
         sessionsFilterEmpty.hidden = false;
+        sessionsPagination.hidden = true;
         return;
       }
 
       sessionsFilterEmpty.hidden = true;
       sessionsCols.hidden = false;
       sessionsList.hidden = false;
+      var totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+      currentPage = Math.min(currentPage, totalPages);
+      sessionsPagination.hidden = totalPages <= 1;
+      sessionsPrev.disabled = currentPage <= 1;
+      sessionsNext.disabled = currentPage >= totalPages;
+      sessionsPageInfo.textContent = "Page " + currentPage + " of " + totalPages +
+        " (" + visible.length + " recordings)";
 
-      visible.forEach(function (session) {
+      visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE).forEach(function (session) {
         var status = session && session.status === "done" ? "done" : "failed";
         var scoreValue = UI.toNumber(session ? session.overall_score : null);
 
@@ -320,6 +374,19 @@
         sessionsList.appendChild(item);
       });
     }
+
+    sessionSearch.addEventListener("input", function () {
+      currentSearch = sessionSearch.value.trim().toLowerCase();
+      currentPage = 1;
+      renderSessions();
+    });
+    sessionsPrev.addEventListener("click", function () {
+      if (currentPage > 1) { currentPage -= 1; renderSessions(); }
+    });
+    sessionsNext.addEventListener("click", function () {
+      currentPage += 1;
+      renderSessions();
+    });
 
     filterButtons.forEach(function (button) {
       button.addEventListener("click", function () {

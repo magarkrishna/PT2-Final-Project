@@ -45,7 +45,7 @@
       <div>
         <p class="eyebrow">Camera practice</p>
         <h1>Record your talk</h1>
-        <p class="page-subtitle">Speak for 5 to 60 seconds. Your camera stays off until you turn it on, and you can play the recording back before you analyse it.</p>
+        <p class="page-subtitle">Record 5 to 60 seconds using your camera, or upload an audio/video file of any duration (up to 200 MB).</p>
       </div>
     </div>
 
@@ -121,6 +121,29 @@
         </div>
 
         <div id="upload-error" class="alert alert-error" role="alert" hidden></div>
+
+        <section class="record-upload-section" aria-labelledby="upload-heading">
+          <h2 id="upload-heading">Upload a recording instead</h2>
+          <p class="hint">Choose an MP3, WAV, M4A, MP4, MOV or WebM file, up to 200 MB. Uploads longer than 60 seconds are welcome.</p>
+          <label for="recording-file" class="upload-picker-label">Choose audio or video file</label>
+          <input id="recording-file" type="file" accept=".mp3,.wav,.m4a,.mp4,.mov,.webm,audio/*,video/*" aria-describedby="upload-help">
+          <p id="upload-help" class="hint">Your file is sent securely for analysis and saved to your account.</p>
+          <p id="selected-file-info" class="selected-file-info" role="status" aria-live="polite">No file selected</p>
+          <div class="button-row">
+            <button type="button" id="upload-analyse-btn" class="btn btn-primary" disabled>Analyse upload</button>
+            <button type="button" id="upload-clear-btn" class="btn btn-secondary" disabled>Clear</button>
+          </div>
+          <div class="sample-area">
+            <h3>Try a sample</h3>
+            <p class="hint">Two short, original synthetic-voice examples are provided for testing.</p>
+            <div class="button-row">
+              <button type="button" class="btn btn-secondary" data-sample="male">Analyse male sample</button>
+              <button type="button" class="btn btn-secondary" data-sample="female">Analyse female sample</button>
+            </div>
+          </div>
+          <p id="external-upload-status" class="hint" role="status" aria-live="polite" hidden></p>
+          <div id="external-upload-error" class="alert alert-error" role="alert" hidden></div>
+        </section>
       </section>
 
       <aside class="card tips-card" aria-labelledby="tips-heading">
@@ -129,7 +152,7 @@
           <li>Find a quiet spot and sit where the light falls on your face.</li>
           <li>Look near the camera and speak as if you are talking to one person.</li>
           <li>Aim for 20 to 60 seconds so there is enough to analyse.</li>
-          <li>Your recording is analysed straight away and is not stored.</li>
+          <li>Your recording is saved to your account for private playback in reports.</li>
         </ul>
       </aside>
     </div>
@@ -138,7 +161,7 @@
   <footer class="site-footer">
     <div class="container footer-inner">
       <p><strong>SpeakerScore</strong>. Practise your talks, see your progress.</p>
-      <p>Recordings are analysed straight away and are not stored.</p>
+      <p>Recordings are saved securely to your account and available in your reports.</p>
     </div>
   </footer>
 

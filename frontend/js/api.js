@@ -154,6 +154,15 @@
       throw ApiError("Could not reach the server. Check your connection and try again.", 0);
     }
 
+    /* A successful media response is binary. Do not decode it as text or JSON. */
+    if (response.ok && options.responseType === "blob") {
+      try {
+        return await response.blob();
+      } catch (readError) {
+        throw ApiError("Could not read the saved recording. Please try again.", 0);
+      }
+    }
+
     var data = null;
     var text = "";
     try {
@@ -205,6 +214,27 @@
     return request("/api/sessions/" + encodeURIComponent(id));
   }
 
+  /* Authenticated binary playback: same token and 401 handling as JSON requests. */
+  function getSessionMedia(id) {
+    return request("/api/sessions/" + encodeURIComponent(id) + "/media", { responseType: "blob" });
+  }
+
+  /* Bundled static sample assets, never sent with an Authorization token. */
+  async function getBundledSample(path) {
+    var response;
+    try {
+      response = await window.fetch(path, { method: "GET" });
+    } catch (error) {
+      throw ApiError("Could not load the sample recording. Please try again.", 0);
+    }
+    if (!response.ok) throw ApiError("Sample recording is unavailable.", response.status);
+    try {
+      return await response.blob();
+    } catch (error) {
+      throw ApiError("Could not read the sample recording.", 0);
+    }
+  }
+
   /* formData must contain the recording in the field named "video". */
   function createSession(formData) {
     return request("/api/sessions", { method: "POST", body: formData });
@@ -218,6 +248,8 @@
     getDashboardStats: getDashboardStats,
     getSessions: getSessions,
     getSession: getSession,
+    getSessionMedia: getSessionMedia,
+    getBundledSample: getBundledSample,
     createSession: createSession,
     getToken: getToken,
     getUser: getUser,
