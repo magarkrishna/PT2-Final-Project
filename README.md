@@ -2,7 +2,7 @@
 
 SpeakerScore is a web app that listens to a short talk and returns a simple speaking
 report card: **pace, clarity and vocal energy**, plus words per minute, filler words,
-pauses, transcript, explanation and tips.
+pauses, explanation and tips, and playback of your saved recording.
 
 **Course:** Professional Training – Intermediate Level (YN3012170034) — Final Project
 
@@ -43,9 +43,10 @@ Inside Docker: `frontend` proxies `/api/` to `http://backend:8000`; the backend 
 ## Request flow
 
 1. A user registers or logs in; the frontend stores the returned token and user.
-2. On `record.html` the browser records camera + microphone with `MediaRecorder` (up to
-   60 seconds) — or the user uploads an existing audio/video file, or picks a bundled
-   sample speech — and sends it as multipart field `video` to `POST /api/sessions`.
+2. On `record.html` the user picks one of two tabs — **Record** (the browser records
+   camera + microphone with `MediaRecorder`, up to 60 seconds) or **Upload file** (an
+   existing audio/video file) — and sends it as multipart field `video` to
+   `POST /api/sessions`.
 3. Django saves the recording to `MEDIA_ROOT` (`/app/media`, volume `media_data`) and
    forwards the bytes to `{ML_SERVICE_URL}/analyze` as multipart field `file`.
 4. FastAPI extracts the audio with `ffmpeg`, measures pauses/pitch/loudness with `librosa`,
@@ -92,8 +93,8 @@ docker-compose.yml       four services with healthchecks, PostgreSQL volume `pos
 1. Optional: copy `.env.example` to `.env` if you want to override defaults.
 2. From the repository root run `docker compose up --build`.
 3. Open `http://localhost:3000` in Chrome or Edge. Use `localhost` so the camera works.
-   On `record.html` you can record with the camera, upload an audio/video file instead, or
-   try a bundled sample speech.
+   `record.html` has two tabs: **Record** (camera) and **Upload file**. The "See a sample
+   report" link on the landing page is shown only when logged out.
 4. Health URLs: `http://localhost:8000/api/health` and `http://localhost:5000/health`.
 
 Stop with `docker compose down` (keeps the database and stored recordings);
@@ -201,10 +202,9 @@ The service also works without the model file using a loudness/pitch heuristic a
   sync (e.g. the volume was removed without resetting the database). `401` means the token
   is missing — the player fetches the file with the `Authorization: Token` header, not a
   plain URL.
-- **Uploading a file instead of recording**: `record.html` accepts mp3, wav, m4a, mp4, mov
-  or webm (audio or video) files up to 200 MB, plus a bundled sample speech for a
-  no-camera, no-noise demo. Recordings longer than 60 s are accepted; they just take longer
-  to analyse.
+- **Uploading a file instead of recording**: open the **Upload file** tab on `record.html`;
+  it accepts mp3, wav, m4a, mp4, mov or webm (audio or video) files up to 200 MB.
+  Recordings longer than 60 s are accepted; they just take longer to analyse.
 - **Start from a clean state**: `docker compose down -v` deletes both the `postgres_data`
   and `media_data` volumes, so all users, sessions and stored recordings are removed.
 
