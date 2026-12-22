@@ -64,7 +64,13 @@
     var uploadClearButton = document.getElementById("upload-clear-btn");
     var externalUploadStatus = document.getElementById("external-upload-status");
     var externalUploadError = document.getElementById("external-upload-error");
-    var sampleButtons = Array.prototype.slice.call(document.querySelectorAll("[data-sample]"));
+    var liveTab = document.getElementById("live-tab");
+    var uploadTab = document.getElementById("upload-tab");
+    var livePanel = document.getElementById("live-panel");
+    var uploadPanel = document.getElementById("upload-panel");
+    var activeTab = "live";
+    var cameraRequest = 0;
+    var cameraPending = false;
     var selectedFile = null;
 
     /* ---- recording state ------------------------------------------------ */
@@ -211,7 +217,7 @@
     function setState(next) {
       state = next;
       fileInput.disabled = next === "recording" || uploading;
-      sampleButtons.forEach(function (button) { button.disabled = next === "recording" || uploading; });
+      updateTabLock();
       controlsStart.hidden = next !== "off";
       controlsIdle.hidden = next !== "idle";
       controlsRecording.hidden = next !== "recording";
@@ -239,8 +245,85 @@
       if (!showMic) micWarning.hidden = true;
     }
 
+    /* ---- recording method tabs ------------------------------------------ */
+    function tabsLocked() {
+      return state === "recording" || state === "uploading" || uploading;
+    }
+
+    function updateTabLock() {
+      liveTab.disabled = tabsLocked();
+      uploadTab.disabled = tabsLocked();
+    }
+
+    function releaseCamera() {
+      cameraRequest += 1;
+      cameraPending = false;
+      var activeStream = stream;
+      stream = null;
+      if (activeStream) {
+        activeStream.getTracks().forEach(function (track) {
+          track.removeEventListener("ended", onTrackEnded);
+          track.stop();
+        });
+      }
+      livePreview.srcObject = null;
+      teardownMeter();
+    }
+
+    function resetLive() {
+      releaseCamera();
+      clearTimers();
+      discardRecording();
+      hideCameraError();
+      UI.hideError(uploadError);
+      timer.textContent = "00:00";
+      progressFill.style.width = "0%";
+      placeholderText.textContent = "Camera is off";
+      placeholder.hidden = false;
+      placeholderSpinner.hidden = true;
+      recordButton.disabled = true;
+      setState("off");
+    }
+
+    function switchTab(next) {
+      if (leaving || tabsLocked() || next === activeTab) return false;
+      if (activeTab === "live") {
+        if (recordedBlob && !window.confirm("Discard your unsubmitted recording and switch to Upload file?")) {
+          return false;
+        }
+        resetLive();
+      }
+      activeTab = next;
+      var liveActive = next === "live";
+      livePanel.hidden = !liveActive;
+      uploadPanel.hidden = liveActive;
+      liveTab.setAttribute("aria-selected", String(liveActive));
+      uploadTab.setAttribute("aria-selected", String(!liveActive));
+      liveTab.tabIndex = liveActive ? 0 : -1;
+      uploadTab.tabIndex = liveActive ? -1 : 0;
+      if (liveActive) resetLive();
+      return true;
+    }
+
+    liveTab.addEventListener("click", function () { switchTab("live"); });
+    uploadTab.addEventListener("click", function () { switchTab("upload"); });
+    [liveTab, uploadTab].forEach(function (tab) {
+      tab.addEventListener("keydown", function (event) {
+        if (tabsLocked()) return;
+        var next;
+        if (event.key === "Home") next = "live";
+        else if (event.key === "End") next = "upload";
+        else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+          next = activeTab === "live" ? "upload" : "live";
+        } else return;
+        event.preventDefault();
+        if (switchTab(next)) (next === "live" ? liveTab : uploadTab).focus();
+      });
+    });
+
     /* ---- camera --------------------------------------------------------- */
     async function startCamera() {
+      if (activeTab !== "live" || tabsLocked() || cameraPending || leaving) return;
       hideCameraError();
 
       if (stream && stream.active) {
@@ -267,19 +350,33 @@
       controlsStart.hidden = true;
       recordButton.disabled = true;
 
+      var request = ++cameraRequest;
+      cameraPending = true;
+      var candidate;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
+        candidate = await navigator.mediaDevices.getUserMedia({
           video: { width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: true
         });
       } catch (error) {
+        if (request !== cameraRequest || leaving || activeTab !== "live") return;
+        cameraPending = false;
         stream = null;
-        placeholder.hidden = true;
+        placeholder.hidden = false;
+        placeholderText.textContent = "Camera is off";
         placeholderSpinner.hidden = true;
+        setState("off");
         recordButton.disabled = true;
         showCameraError(cameraErrorMessage(error));
         return;
       }
+
+      // A permission answer may arrive after the user switches tabs or leaves.
+      if (request !== cameraRequest || leaving || activeTab !== "live") {
+        candidate.getTracks().forEach(function (track) { track.stop(); });
+        return;
+      }
+      stream = candidate;
 
       /* If the camera or microphone ends on its own (unplugged, permission
          revoked, ...), show a friendly message instead of freezing silently. */
@@ -294,6 +391,8 @@
         /* Muted previews normally autoplay; if not, the user can still record. */
       }
 
+      if (request !== cameraRequest || leaving || activeTab !== "live" || !stream) return;
+      cameraPending = false;
       placeholder.hidden = true;
       placeholderSpinner.hidden = true;
       setState("idle");
@@ -305,16 +404,17 @@
       /* cleanup() clears "stream" before stopping tracks, so reaching here means
          the camera or microphone stopped by itself. */
       if (!stream) return;
-      stream = null;
-      livePreview.srcObject = null;
-      teardownMeter();
+      releaseCamera();
 
       if (recorder && recorder.state === "recording") {
         stopRecording(); /* keep what was recorded and show the review screen */
-      } else if (state === "idle") {
+      } else if (state === "idle" || state === "off") {
+        setState("off");
         recordButton.disabled = true;
         livePreview.hidden = true;
-        placeholder.hidden = true;
+        placeholder.hidden = false;
+        placeholderSpinner.hidden = true;
+        placeholderText.textContent = "Camera is off";
         showCameraError("Your camera or microphone stopped working. Check that it is still connected, then try again.");
       }
     }
@@ -364,7 +464,7 @@
     }
 
     function startRecording() {
-      if (state !== "idle" || !stream) return;
+      if (activeTab !== "live" || uploading || state !== "idle" || !stream) return;
 
       hideCameraError();
       UI.hideError(uploadError);
@@ -423,7 +523,8 @@
       recorder.stop(); /* fires dataavailable, then "stop" -> onRecorderStop */
     }
 
-    function onRecorderStop() {
+    function onRecorderStop(event) {
+      if (event && event.currentTarget !== recorder) return;
       clearTimers();
 
       var mimeType = (recorder && recorder.mimeType) || (chunks[0] && chunks[0].type) || "video/webm";
@@ -540,7 +641,7 @@
       fileInput.disabled = busy || state === "recording";
       uploadAnalyseButton.disabled = busy || !selectedFile || Boolean(selectedFile && fileProblem(selectedFile));
       uploadClearButton.disabled = busy || !selectedFile;
-      sampleButtons.forEach(function (button) { button.disabled = busy || state === "recording"; });
+      updateTabLock();
       externalUploadStatus.hidden = !busy;
       externalUploadStatus.textContent = busy ? (message || "Uploading and analysing your recording…") : "";
     }
@@ -560,7 +661,7 @@
     }
 
     async function analyseSelectedFile() {
-      if (uploading || state === "recording" || !selectedFile) return;
+      if (activeTab !== "upload" || uploading || state === "recording" || !selectedFile) return;
       UI.hideError(externalUploadError);
       var problem = fileProblem(selectedFile);
       if (problem) return UI.showError(externalUploadError, problem);
@@ -569,22 +670,6 @@
         await submitFile(selectedFile, selectedFile.name);
       } catch (error) {
         UI.showError(externalUploadError, error.message || "Could not upload your recording.");
-      } finally {
-        setExternalBusy(false);
-      }
-    }
-
-    async function analyseSample(kind) {
-      if (uploading || state === "recording") return;
-      var fileName = kind === "female" ? "sample-female.mp3" : "sample-male.mp3";
-      UI.hideError(externalUploadError);
-      setExternalBusy(true, "Loading and analysing the " + kind + " sample…");
-      try {
-        var blob = await API.getBundledSample("assets/samples/" + fileName);
-        await submitFile(blob, fileName);
-      } catch (error) {
-        UI.showError(externalUploadError, error.message || "Could not analyse the sample.");
-      } finally {
         setExternalBusy(false);
       }
     }
@@ -600,12 +685,9 @@
       showSelectedFile();
     });
     uploadAnalyseButton.addEventListener("click", analyseSelectedFile);
-    sampleButtons.forEach(function (button) {
-      button.addEventListener("click", function () { analyseSample(button.getAttribute("data-sample")); });
-    });
 
     async function analyse() {
-      if (uploading || state !== "review" || !recordedBlob) return;
+      if (activeTab !== "live" || uploading || state !== "review" || !recordedBlob) return;
       if (recordedDuration < MIN_SECONDS) return;
 
       uploading = true;
@@ -646,14 +728,7 @@
       }
       recorder = null;
 
-      var activeStream = stream;
-      stream = null;
-      if (activeStream) {
-        activeStream.getTracks().forEach(function (track) {
-          track.stop();
-        });
-      }
-      livePreview.srcObject = null;
+      releaseCamera();
 
       playbackPreview.pause();
       discardPlaybackUrl();
@@ -666,18 +741,14 @@
     window.addEventListener("pageshow", function (event) {
       if (!event.persisted) return;
       leaving = false;
-      uploading = false;
-      UI.hideError(uploadError);
-      discardRecording();
-      timer.textContent = "00:00";
-      hideCameraError();
-      recordButton.disabled = true;
-      setState("idle");
-      startCamera();
+      setExternalBusy(false);
+      resetLive();
+      showSelectedFile();
     });
 
     /* Space starts or stops recording when the focus is not on a control. */
     document.addEventListener("keydown", function (event) {
+      if (activeTab !== "live" || uploading || leaving) return;
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
       if (event.key !== " " && event.key !== "Spacebar") return;
 

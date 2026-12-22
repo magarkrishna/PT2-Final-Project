@@ -89,13 +89,6 @@
       </div>
     </section>
 
-    <!-- Protected saved recording: available for done and failed sessions, never in demo/print. -->
-    <section id="session-media" class="card report-media" aria-labelledby="session-media-heading" hidden>
-      <h2 id="session-media-heading">Your recording</h2>
-      <p id="session-media-status" class="hint" role="status" aria-live="polite">Loading your recording…</p>
-      <audio id="session-media-player" controls preload="none" aria-label="Your saved recording" hidden></audio>
-    </section>
-
     <!-- Done session: the full report -->
     <div id="report-content" hidden>
       <div class="page-head report-head">
@@ -180,9 +173,10 @@
             <ol class="tips-list" id="tips-list"></ol>
           </section>
 
-          <section class="card" aria-labelledby="transcript-heading">
-            <h2 id="transcript-heading">Transcript</h2>
-            <p class="transcript-text" id="transcript-text"></p>
+          <section id="session-media" class="card report-media" aria-labelledby="session-media-heading" hidden>
+            <h2 id="session-media-heading">Your recording</h2>
+            <p id="session-media-status" class="hint" role="status" aria-live="polite">Loading your recording…</p>
+            <audio id="session-media-player" controls preload="none" aria-label="Your saved recording" hidden></audio>
           </section>
         </div>
       </div>

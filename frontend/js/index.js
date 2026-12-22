@@ -6,7 +6,14 @@
 (function () {
   "use strict";
 
+  function updateSampleLink() {
+    var sampleLink = document.getElementById("hero-sample");
+    if (sampleLink) sampleLink.hidden = window.API.isLoggedIn();
+  }
+
+  window.addEventListener("pageshow", updateSampleLink);
   document.addEventListener("DOMContentLoaded", function () {
+    updateSampleLink();
     if (!window.API.isLoggedIn()) return;
 
     var primary = document.getElementById("hero-primary");
