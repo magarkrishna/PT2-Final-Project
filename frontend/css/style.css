@@ -2767,7 +2767,37 @@ main.container {
   color: var(--accent); font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer;
 }
 .password-toggle:hover, .password-toggle:focus-visible { background: var(--khaki-100); }
-.record-upload-section { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--line); }
+.record-main { min-width: 0; }
+/* Recorder tabs share the existing SpeakerScore palette. */
+.record-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 22px;
+  padding-bottom: 0;
+  border-bottom: 1px solid var(--line);
+}
+.record-tab {
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 8px;
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.record-tab[aria-selected="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+.record-tab:hover:not(:disabled) { color: var(--ink); background: var(--khaki-100); }
+.record-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.record-tab:disabled { cursor: not-allowed; opacity: .65; }
+.record-upload-section { min-width: 0; }
 .record-upload-section h2 { margin-bottom: 8px; font-size: 1.35rem; }
 .record-upload-section .hint { margin: 6px 0 12px; }
 .record-upload-section input[type=file] {
@@ -2777,8 +2807,6 @@ main.container {
 .upload-picker-label { display: block; margin: 14px 0 7px; font-weight: 600; font-size: 0.87rem; }
 .selected-file-info { overflow-wrap: anywhere; margin: 12px 0; font-size: 0.88rem; color: var(--ink-soft); }
 .record-upload-section .button-row { justify-content: flex-start; }
-.record-upload-section .sample-area { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); }
-.sample-area h3 { margin-bottom: 5px; font-size: 1.12rem; }
 .record-upload-section .alert { margin-top: 14px; }
 .record-upload-section #external-upload-status { margin-top: 12px; }
 .report-media { margin: 18px 0; padding: 24px 30px; }
@@ -2814,3 +2842,28 @@ main.container {
   .record-upload-section .button-row { flex-wrap: wrap; }
 }
 @media print { #session-media { display: none !important; } }
+
+/* SpeakerScore: native file chooser styled like Analyse upload. */
+.record-upload-section input[type="file"]::file-selector-button {
+  padding: 11px 20px;
+  margin-right: 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--khaki-800);
+  color: #f8f4e9;
+  font: inherit;
+  font-size: 0.93rem;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.record-upload-section input[type="file"]:not(:disabled):hover::file-selector-button {
+  background: var(--khaki-900);
+}
+.record-upload-section input[type="file"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* Inside the report detail column, match the former Transcript card spacing. */
+.report-side > #session-media { margin: 0; }
