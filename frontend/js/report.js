@@ -6,14 +6,14 @@
  * - status === "failed"          -> error card using session.error + "Record again" link.
  * - status === "done"            -> the full report: overall ring, subscore bars,
  *                                   key numbers, "What we noticed", numbered tips,
- *                                   transcript and the model_version label.
+ *                                   recording playback and the model_version label.
  * - report.html?demo=1           -> a static sample report for visitors who are not
  *                                   signed in (no API call, no token needed).
  *
  * Extras on a done report: "Copy summary" (plain text to the clipboard) and
  * "Print / Save PDF" (window.print, styled by the print rules in style.css).
  *
- * All server text (transcript, tips, error messages) is inserted with
+ * All server text (tips and error messages) is inserted with
  * textContent, never innerHTML.
  */
 (function (window, document) {
@@ -214,6 +214,7 @@
       }
 
       showOnly(failedState);
+      failedState.appendChild(mediaSection);
       showSavedRecording(session);
       document.title = "Report unavailable · SpeakerScore";
     }
@@ -312,10 +313,9 @@
       /* --- key numbers from the audio object --- */
       renderKeyNumbers(audio);
 
-      /* --- explanation, tips, transcript, model label --- */
+      /* --- explanation, tips, model label --- */
       renderNoticed(explanation);
       renderTips(tips);
-      renderTranscript(audio);
 
       var modelVersion = session.model_version ? String(session.model_version) : "";
       document.getElementById("model-version").textContent = modelVersion || "unknown";
@@ -414,23 +414,8 @@
       });
     }
 
-    /* ---- transcript -------------------------------------------------------------- */
-    function renderTranscript(audio) {
-      var node = document.getElementById("transcript-text");
-      var transcript = audio.transcript ? String(audio.transcript).trim() : "";
-
-      if (transcript) {
-        node.textContent = transcript;
-        node.classList.remove("is-empty");
-      } else {
-        node.textContent = "No transcript available.";
-        node.classList.add("is-empty");
-      }
-    }
-
-    /* ---- copy summary: plain-text version of everything on the page ---------- */
+    /* ---- copy summary: plain-text report (excluding media playback) -------- */
     function buildSummary(session) {
-      var audio = session.audio && typeof session.audio === "object" ? session.audio : {};
       var subscores = session.subscores && typeof session.subscores === "object" ? session.subscores : {};
       var explanation = Array.isArray(session.explanation) ? session.explanation : [];
       var tips = Array.isArray(session.tips) ? session.tips : [];
@@ -474,11 +459,6 @@
           lines.push((index + 1) + ". " + String(tip));
         });
       }
-
-      var transcript = audio.transcript ? String(audio.transcript).trim() : "";
-      lines.push("");
-      lines.push("Transcript");
-      lines.push(transcript || "No transcript available.");
 
       if (session.model_version) {
         lines.push("");
