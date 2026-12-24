@@ -2,24 +2,24 @@ name: pt2-final-project
 
 services:
   frontend:
-    build:
+    build:  #docker build image form the source
       context: ./frontend
       dockerfile: Dockerfile
     container_name: pt2-frontend
     ports:
-      - "${FRONTEND_PORT:-3000}:80"
+      - "${FRONTEND_PORT:-3000}:80" # host and container
     depends_on:
       backend:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
-      interval: 15s
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"] # Fetch "/" from localhost; success = healthy
+      interval: 15s  # check every 15 seconds
       timeout: 5s
       retries: 5
       start_period: 5s
     networks:
-      - app-network
-    restart: unless-stopped
+      - app-network # shared bridge network for service-name DNS
+    restart: unless-stopped # auto-restart, except when manually stopped
 
   backend:
     build:
@@ -28,14 +28,14 @@ services:
     container_name: pt2-backend
     ports:
       - "${BACKEND_PORT:-8000}:8000"
-    environment:
+    environment: #needs runtime configuration
       - DATABASE_URL=${DATABASE_URL:-postgresql://app_user:change_me@db:5432/app_db}
       - ML_SERVICE_URL=http://ml-service:5000
-      - DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY:-dev-secret-change-me}
+      - DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY:-dev-secret-change-me} #sign sessions
       - DJANGO_DEBUG=${DJANGO_DEBUG:-1}
       - MEDIA_ROOT=/app/media
     volumes:
-      - media_data:/app/media
+      - media_data:/app/media #uploaded files persist across container rebuilds
     depends_on:
       db:
         condition: service_healthy
@@ -68,8 +68,8 @@ services:
       - app-network
     restart: unless-stopped
 
-  db:
-    image: postgres:16-alpine
+  db: 
+    image: postgres:16-alpine #no custom code; it's a stock image, so no Dockerfile or build context.
     container_name: pt2-db
     environment:
       - POSTGRES_USER=${POSTGRES_USER:-app_user}
@@ -84,14 +84,14 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 10s
+      start_period: 10s # grace period during initialization
     networks:
       - app-network
     restart: unless-stopped
 
 networks:
-  app-network:
-    driver: bridge
+  app-network: #service references it 
+    driver: bridge #Docker's bridge driver
 
 volumes:
   postgres_data:
