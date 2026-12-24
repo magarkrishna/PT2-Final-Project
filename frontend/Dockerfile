@@ -1,4 +1,5 @@
-FROM nginx:1.27-alpine
+FROM nginx:1.27-alpine 
+#base image
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY index.html login.html register.html dashboard.html record.html report.html favicon.svg /usr/share/nginx/html/
